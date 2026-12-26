@@ -4,7 +4,7 @@ import {
   ShieldCheck, AlertTriangle, ChevronDown, ChevronRight, Lock, CheckCircle2,
   XCircle, Loader2, LocateFixed, Image as ImageIcon, Zap,
 } from 'lucide-react'
-import { BlackboardState, CaptureResult, SquadRole, StagedPatch, ToolTraceCard } from '../types'
+import { BlackboardState, CaptureResult, SettingsSectionId, SquadRole, StagedPatch, ToolTraceCard } from '../types'
 
 interface Msg {
   id: string
@@ -27,7 +27,7 @@ interface Props {
   activeFile?: string | null
   activeCode?: string | null
   serialStatus: any
-  onSaveConfig: (cfg: any) => Promise<void>
+  onOpenSettings: (section?: SettingsSectionId) => void
   onOpenPatch: (patch: StagedPatch) => void
   onToggleGuardrail: (allowed: boolean) => Promise<void>
   onResetEstop: () => Promise<void>
@@ -47,7 +47,7 @@ export const RightAgentCockpit: React.FC<Props> = ({
   activeFile,
   activeCode,
   serialStatus,
-  onSaveConfig,
+  onOpenSettings,
   onOpenPatch,
   onToggleGuardrail,
   onResetEstop,
@@ -57,23 +57,11 @@ export const RightAgentCockpit: React.FC<Props> = ({
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [selectedRole, setSelectedRole] = useState<string>('auto')
-  const [showCfg, setShowCfg] = useState(false)
   const [showBlackboard, setShowBlackboard] = useState(false)
   const [blackboard, setBlackboard] = useState<BlackboardState | null>(null)
-  const [baseUrl, setBaseUrl] = useState(config?.base_url || 'https://rivernexus.vip/v1')
-  const [apiKey, setApiKey] = useState('')
-  const [roleDrafts, setRoleDrafts] = useState<SquadRole[]>([])
   const [expandedThinking, setExpandedThinking] = useState<Record<string, boolean>>({})
   const [messages, setMessages] = useState<Msg[]>([INITIAL_MSG])
   const scrollRef = useRef<HTMLDivElement | null>(null)
-
-  useEffect(() => {
-    if (!config) return
-    if (config.base_url) setBaseUrl(config.base_url)
-    if (Array.isArray(config.roles)) {
-      setRoleDrafts(config.roles.map((r: SquadRole) => ({ ...r })))
-    }
-  }, [config])
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -279,9 +267,9 @@ export const RightAgentCockpit: React.FC<Props> = ({
             <Trash2 size={13} />
           </button>
           <button
-            onClick={() => setShowCfg((v) => !v)}
-            className={`p-1 rounded hover:bg-[#333337] ${showCfg ? 'text-[#ffd23f] bg-[#333337]' : 'text-[#aaa]'}`}
-            title="多模型中转站与角色模型配置"
+            onClick={() => onOpenSettings('ai_models')}
+            className="p-1 rounded hover:bg-[#333337] text-[#aaa] hover:text-[#ffd23f]"
+            title="打开统一设置中心的「AI 战队与多模型」页面 (Ctrl+,)"
           >
             <Settings size={13} />
           </button>
@@ -339,82 +327,23 @@ export const RightAgentCockpit: React.FC<Props> = ({
         ))}
       </div>
 
-      {/* Multi-Model & Encrypted Secret Config Drawer */}
-      {showCfg && (
-        <div className="p-2.5 bg-[#1d2024] border-b border-[#3c3c3c] space-y-2 max-h-72 overflow-y-auto shrink-0">
-          <div className="flex items-center justify-between">
-            <span className="text-[10.5px] font-semibold text-[#4fc1ff]">多模型中转站 & 角色模型配置</span>
-            <span className="flex items-center gap-1 text-[9.5px] px-1.5 py-0.5 rounded bg-[#252526] text-emerald-300">
-              <Lock size={9} /> {backendLabel}
-            </span>
-          </div>
-          <input
-            value={baseUrl}
-            onChange={(e) => setBaseUrl(e.target.value)}
-            placeholder="https://rivernexus.vip/v1"
-            className="w-full px-2 py-1 rounded bg-[#141416] border border-[#3c3c3c] outline-none text-[11px]"
-          />
-          <div className="flex gap-1">
-            <input
-              type="password"
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-              placeholder={config?.api_key_configured ? `已加密保存 (${config.api_key_masked})` : '输入 API Key (加密存本机)'}
-              className="flex-1 px-2 py-1 rounded bg-[#141416] border border-[#3c3c3c] outline-none text-[11px]"
-            />
-            {config?.api_key_configured && (
-              <button
-                onClick={async () => {
-                  await onSaveConfig({ clear_api_key: true })
-                  setApiKey('')
-                }}
-                className="px-2 rounded bg-rose-800/80 hover:bg-rose-700 text-white text-[10px]"
-              >
-                清除
-              </button>
-            )}
-          </div>
-          <div className="space-y-1 pt-0.5">
-            <div className="flex items-center justify-between text-[10px] text-[#aaa]">
-              <span>五角色独立模型 ID</span>
-              <button
-                onClick={async () => {
-                  await onSaveConfig({ reset_roles: true })
-                }}
-                className="text-[#4fc1ff] hover:underline"
-              >
-                恢复默认
-              </button>
-            </div>
-            {roleDrafts.map((rd, idx) => (
-              <div key={rd.id} className="flex items-center gap-1.5">
-                <span className="w-12 text-[10px] flex items-center gap-1 shrink-0 truncate text-[#ccc]">
-                  <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: rd.color }} />
-                  {rd.name.split(' ')[0]}
-                </span>
-                <input
-                  value={rd.model}
-                  onChange={(e) => {
-                    const val = e.target.value
-                    setRoleDrafts((prev) => prev.map((it, i) => (i === idx ? { ...it, model: val } : it)))
-                  }}
-                  className="flex-1 px-1.5 py-0.5 rounded bg-[#141416] border border-[#333337] font-mono text-[10px] outline-none focus:border-[#007acc]"
-                />
-              </div>
-            ))}
-          </div>
-          <button
-            onClick={async () => {
-              await onSaveConfig({ base_url: baseUrl, api_key: apiKey, roles: roleDrafts })
-              setApiKey('')
-              setShowCfg(false)
-            }}
-            className="w-full py-1 rounded bg-[#007acc] hover:bg-[#1a8cd8] text-white font-medium"
-          >
-            保存全部配置
-          </button>
-        </div>
-      )}
+      {/* Compact Unified Model & Vault Status Strip (opens central Settings Editor) */}
+      <div className="px-2.5 py-1 bg-[#1b1d21] border-b border-[#333337] flex items-center justify-between gap-2 text-[10px] shrink-0">
+        <span className="flex items-center gap-1 truncate text-[#a6aab4]">
+          <Lock size={10} className={config?.api_key_configured ? 'text-emerald-400 shrink-0' : 'text-amber-300 shrink-0'} />
+          <span className="truncate">
+            {config?.api_key_configured
+              ? `${backendLabel} · ${activeRoleObj?.model || config?.roles?.[0]?.model || '多模型在线'}`
+              : '零 Key 本地闭环（未配外部密钥）'}
+          </span>
+        </span>
+        <button
+          onClick={() => onOpenSettings('ai_models')}
+          className="text-[#4fc1ff] hover:underline shrink-0"
+        >
+          设置
+        </button>
+      </div>
 
       {/* Shared HardwareBlackboard Drawer */}
       {showBlackboard && (

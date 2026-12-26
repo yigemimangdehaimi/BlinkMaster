@@ -57,6 +57,39 @@ def _find_first_tool(roots: list[str], filename: str) -> str | None:
     return None
 
 
+def _find_tools_bulk(roots: list[str], targets: dict[str, str]) -> dict[str, str | None]:
+    """Single-pass directory scan for multiple tool executables (much faster than repeated rglob)."""
+    found: dict[str, str | None] = {k: None for k in targets}
+    name_to_keys: dict[str, list[str]] = {}
+    for k, fname in targets.items():
+        name_to_keys.setdefault(fname.lower(), []).append(k)
+    remaining = len(targets)
+    for r in roots:
+        if remaining <= 0:
+            break
+        rp = Path(r)
+        if not rp.exists():
+            continue
+        for dirpath, dirnames, filenames in os.walk(rp):
+            # Skip huge unrelated folders like docs/examples/jre/plugins inside CubeIDE
+            low_dp = dirpath.lower()
+            if "plugins" in dirnames and "stm32cubeide" in low_dp:
+                # Keep only gnu-tools / command-line-tools subtrees under CubeIDE plugins
+                pass
+            for fn in filenames:
+                keys = name_to_keys.get(fn.lower())
+                if not keys:
+                    continue
+                full = os.path.join(dirpath, fn)
+                for k in keys:
+                    if found[k] is None:
+                        found[k] = full
+                        remaining -= 1
+            if remaining <= 0:
+                break
+    return found
+
+
 def _probe_version(exe: str | None, args: list[str]) -> tuple[bool, str]:
     if not exe or not Path(exe).exists():
         return False, "未检测到"
@@ -65,6 +98,7 @@ def _probe_version(exe: str | None, args: list[str]) -> tuple[bool, str]:
         env["PATH"] = str(Path(exe).parent) + os.pathsep + env.get("PATH", "")
         proc = subprocess.run(
             [exe, *args],
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -101,32 +135,82 @@ def _probe_webview2() -> dict[str, Any]:
 class EnvironmentManager:
     def __init__(self) -> None:
         self._cache: dict[str, Any] | None = None
+        self.toolchain_overrides: dict[str, str] = {}
+
+    def set_overrides(self, overrides: dict[str, str] | None) -> None:
+        clean: dict[str, str] = {}
+        if isinstance(overrides, dict):
+            for k, v in overrides.items():
+                sv = str(v or "").strip()
+                if sv:
+                    clean[str(k)] = sv
+        if clean != self.toolchain_overrides:
+            self.toolchain_overrides = clean
+            self._cache = None
 
     def scan(self, force: bool = False) -> dict[str, Any]:
         if self._cache and not force:
             return self._cache
 
         st_roots = [str(TOOLCHAINS_DIR), r"D:\ST", r"C:\ST", r"C:\Program Files\STMicroelectronics"]
-        local_stm32 = {}
-        for key, exe_name, args in (
+        ov = self.toolchain_overrides
+        ov_key_map = {
+            "arm_none_eabi_gcc": "gccPath",
+            "arm_none_eabi_addr2line": "addr2linePath",
+            "openocd": "openocdPath",
+            "stm32_programmer_cli": "cubeProgrammerPath",
+        }
+        tool_specs = (
             ("arm_none_eabi_gcc", "arm-none-eabi-gcc.exe", ["--version"]),
             ("arm_none_eabi_addr2line", "arm-none-eabi-addr2line.exe", ["--version"]),
             ("st_make", "make.exe", ["--version"]),
             ("openocd", "openocd.exe", ["--version"]),
             ("stm32_programmer_cli", "STM32_Programmer_CLI.exe", ["--version"]),
-        ):
-            p = _find_first_tool(st_roots, exe_name)
+        )
+        missing_targets: dict[str, str] = {}
+        resolved_paths: dict[str, str | None] = {}
+        for key, exe_name, _ in tool_specs:
+            p = None
+            custom_key = ov_key_map.get(key)
+            if custom_key and ov.get(custom_key):
+                cand = Path(ov[custom_key])
+                if cand.is_file():
+                    p = str(cand)
+                elif cand.is_dir():
+                    sub = _find_first_tool([str(cand)], exe_name)
+                    if sub:
+                        p = sub
+            resolved_paths[key] = p
+            if not p:
+                missing_targets[key] = exe_name
+        if missing_targets:
+            bulk = _find_tools_bulk(st_roots, missing_targets)
+            for key, hit in bulk.items():
+                if not resolved_paths.get(key):
+                    resolved_paths[key] = hit
+        local_stm32 = {}
+        for key, _exe_name, args in tool_specs:
+            custom_key = ov_key_map.get(key)
+            p = resolved_paths.get(key)
             ok, ver = _probe_version(p, args)
-            local_stm32[key] = {"ok": ok, "path": p, "version": ver}
+            local_stm32[key] = {"ok": ok, "path": p, "version": ver, "custom": bool(custom_key and ov.get(custom_key))}
 
+        jlc_custom = ov.get("jlcedaPath", "")
+        ad_custom = ov.get("altiumX2Path", "")
         eda = {
-            "jlceda_pro": next(
-                (p for p in (os.path.expandvars(r"%LOCALAPPDATA%\lceda-pro"), r"D:\lceda-pro", r"C:\lceda-pro") if Path(p).exists()),
-                None,
+            "jlceda_pro": (
+                jlc_custom if jlc_custom and Path(jlc_custom).exists()
+                else next(
+                    (p for p in (os.path.expandvars(r"%LOCALAPPDATA%\lceda-pro"), r"D:\lceda-pro", r"C:\lceda-pro") if Path(p).exists()),
+                    None,
+                )
             ),
-            "altium_designer": next(
-                (p for p in (r"D:\Altium Designer", r"C:\Program Files\Altium") if Path(p).exists()),
-                None,
+            "altium_designer": (
+                ad_custom if ad_custom and Path(ad_custom).exists()
+                else next(
+                    (p for p in (r"D:\Altium Designer", r"C:\Program Files\Altium") if Path(p).exists()),
+                    None,
+                )
             ),
         }
 

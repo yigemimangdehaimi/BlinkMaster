@@ -1,6 +1,6 @@
 # 工程交接与后续开发指南（Handoff）
 
-> 更新日期：2026-12-26｜当前里程碑：**v1.5（M1–M5 全通 + 独立 EXE 11/11 冻结自检验证通过，15 个 MCP 工具）**
+> 更新日期：2026-12-26｜当前里程碑：**v1.5.5（M1–M5.5 全通 + 12/12 自检验证通过，15 个 MCP 工具｜GitHub `v1.5.0` Release 已发布）**
 > 开源备份仓库：`https://github.com/yigemimangdehaimi/BlinkMaster`（`main` 分支，MIT 协议｜**铁律：每完成并自检通过一项功能立即 `git add .` + `git commit` + 运行 `scripts\github_sync.py` 同步推送至 GitHub**）
 
 ## 一、核心模块清单
@@ -18,6 +18,7 @@
 | `app/ai_bridge/tools_registry.py` | 统一暴露 **9 个 AI 工具**（含 OpenAI `tools` Schema 转换、调用耗时与摘要日志 `tool_call_log`、最新仿真/审查缓存） |
 | `app/ai_bridge/mcp_protocol.py` | 标准 MCP JSON-RPC 2.0（`initialize` / `ping` / `tools/*` / `resources/*` / `prompts/*`）及 `--mcp-stdio` 代理 |
 | `app/secret_store.py` | Windows 双层原生加密凭据库：`win32cred` 凭据管理器主用 + `win32crypt` DPAPI（`secrets.dpapi.json`）自动回退，磁盘配置零明文 |
+| `app/settings_manager.py` | 统一 VS Code 风格设置引擎（`settings.json`）：编辑器、工作台、AI 采样/轮数/提示词/技能开关、串口与 UDP 转发、工具链路径覆盖，内置密钥剥离护栏 |
 | `app/mcu_devops.py` | GCC 编译语法检查/诊断解析、`.map` Flash/RAM 解析、`flash_lock()` 烧录包装、`addr2line` + Cortex-M `CFSR/HFSR/BFAR` 中文位域解码 |
 | `app/sim_eda.py` | `ctypes` 内存直调 `libngspice-0.dll`（RC 阶跃/Buck LC）、嘉立创 `7628/3313/2L-1.6mm` 阻抗与温升计算、`.ioc` ↔ 网表交叉审查 + Altium `DelphiScript` 生成 |
 | `app/orchestrator.py` | 五角色战队（Lead/Firmware/Hardware/Triage/Vision）、完整 `SKILL.md` 注入、`@` 引用解析、`HardwareBlackboard`、零 Key 本地闭环 & 真·多轮 OpenAI `tool_calls` SSE 流式引擎（含 `Vision` 多模态自动降级） |
@@ -29,7 +30,8 @@
 - `components/MonacoEditorPane.tsx`：100% 离线 `monaco-editor`（本地 `editor.worker` + `json.worker`）+ `createDiffEditor` 红绿审批 + `HardFault` 行高亮 + `↶ 回滚快照`。
 - `components/OscilloscopePane.tsx`：`uPlot` 实时波形示波器、串口指令栏、AI 激励抓数按钮、KPI 卡片与诊断 PNG 预览弹窗。
 - `components/LeftSidebar.tsx`：6 个活动栏面板（Keil/物理树 + 符号大纲、搜索、MCU 工具、SPICE/叠层/EDA 审查、MCP 接口中心含 HTTP/Stdio 双配置与最近调用流、环境体检）。
-- `components/RightAgentCockpit.tsx`：五角色切换胶囊、加密凭据与独立模型配置面板、`HardwareBlackboard` 共享黑板抽屉、AI 实验激励护栏/解除急停、`@` 上下文引用 chips、SSE 流式思考/工具调用卡片与 Diff/故障跳转/KPI 同步按钮。
+- `components/RightAgentCockpit.tsx`：五角色切换胶囊、精简模型/加密凭据状态条（一键跳转统一设置中心）、`HardwareBlackboard` 共享黑板抽屉、AI 实验激励护栏/解除急停、`@` 上下文引用 chips、SSE 流式思考/工具调用卡片与 Diff/故障跳转/KPI 同步按钮。
+- `components/SettingsEditorPane.tsx`：对标 `microsoft/vscode` `settingsEditor2.ts` 的统一设置编辑器标签页（`tocTree` 分类、`@modified` 搜索、离线 Monaco JSON 切换、中转站预设与 `/models` 探针、五角色模型/专属密钥/提示词矩阵、自定义 `SKILL.md` 管理及 MCP 复制卡片）。
 
 ## 二、已暴露的 9 个 AI 工具（REST `/api/v1/ai/tools/call` & MCP `POST /mcp`）
 
@@ -50,6 +52,7 @@
 - [x] **M3（需求拆解与元器件选型对话框）**：已完成 `app/req_bom_advisor.py`（真实立创 `Cxxxxx` 基础库目录、引导式需求拆解、电源树/叠层、防冲突 MCU 引脚预算）、双栏 `RequirementWizardModal.tsx`、2 个新 MCP 工具（`arch_decompose_and_select_bom` / `arch_commit_hardware_spec`，总计 **11 工具**）以及一键导出 `Hardware/BOM_JLCPCB_SMT.csv`、`Hardware/hardware_spec.json` 与 `User/board_pinmux.h` Diff 补丁；独立 EXE 9/9 `--self-test` 已通过。
 - [x] **M4（软件侧：编译诊断 + 烧录 + `Run & Debug`）**：已完成 `pyelftools` `.elf`/`.map` Flash/RAM 解析与内存条、`flash_lock()` 分步烧录进度条、`pyOCD`/虚拟目标无停机 `Live Watch` 读写、`CMSIS-SVD` 中文位域解码（内置 + 本地 `STM32F407.svd`）及 `Run & Debug` 侧边栏（新增 `mcu_live_watch`、`mcu_inspect_svd`）。
 - [x] **M5（硬件侧：外部嘉立创 EDA Pro & Altium Designer 实时桥）**：已完成 `eda_plugins/jlceda_bridge/`（自动打包 `.eext` + `/ws/eda/jlceda` WebSocket JSON-RPC 网关）、`eda_plugins/altium_bridge/`（`X2.exe -RScriptingSystem:RunScript` 进程桥与定制 `.pas` 生成）、`app/eda_bridge.py` 及 `libngspice-0.dll` 批量阻容 `Sweep` 暗黑对比图（新增 `sim_run_spice_sweep`、`eda_external_bridge`，总计 **15 工具**）；独立 EXE 11/11 `--self-test` 已通过。
+- [x] **M5.5（统一 VS Code 设置中心与工作台 UI 优化）**：已完成 `app/settings_manager.py`、`SettingsEditorPane.tsx`（GUI + 离线 Monaco JSON 双模、中转站 `/models` 探针与自定义 `SKILL.md` 管理）、`MonacoEditorPane.tsx` 面包屑符号导航与实时配置同步、`RightAgentCockpit` 精简联动、状态栏快捷跳转，并将 `env_manager.py` 工具链探测优化为单遍 `os.walk`（补齐 `stdin=DEVNULL`）；12/12 `--self-test` 已通过。
 - [ ] **M6（依赖管家下载中心与双形态发布）**：在 `env_manager.py` 中实现带进度条与 SHA-256 校验的便携工具链下载器（`arm-gnu-toolchain`、`openocd`、`clangd`、`stm32-svd-pack`）；编写 `packaging/installer.iss`（Inno Setup 6），产出绿色便携版 `.zip` 并发布 GitHub Release。
 
 ## 四、验收命令

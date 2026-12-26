@@ -67,6 +67,7 @@ class SerialHub:
         self.sample_rate_hz: float = 200.0
         self.auto_experiment_allowed: bool = True
         self.emergency_stopped: bool = False
+        self.max_target_rpm_limit: float = 3000.0
         self.udp_forward_addr: tuple[str, int] | None = None
         self._udp_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
@@ -227,7 +228,8 @@ class SerialHub:
         op = parts[0].lower()
         if op == "step" and len(parts) >= 2:
             val = float(parts[1])
-            self._sim_target = max(-3000.0, min(3000.0, val))
+            lim = max(100.0, float(self.max_target_rpm_limit or 3000.0))
+            self._sim_target = max(-lim, min(lim, val))
             self._emit_log(f"[SIM] 阶跃激励已触发: target_rpm={self._sim_target:.1f}", "info")
             return {"ok": True, "target_rpm": self._sim_target}
         if op == "pid" and len(parts) >= 4:

@@ -2,8 +2,8 @@ import React, { useEffect, useRef } from 'react'
 import * as monaco from 'monaco-editor'
 import editorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker'
 import jsonWorker from 'monaco-editor/esm/vs/language/json/json.worker?worker'
-import { Check, X, Save, FileCode2, RotateCcw } from 'lucide-react'
-import { OpenTab, StagedPatch } from '../types'
+import { Check, X, Save, FileCode2, RotateCcw, ChevronRight } from 'lucide-react'
+import { EditorSettings, OpenTab, StagedPatch } from '../types'
 
 // 100% OFFLINE local Monaco Worker binding (zero CDN fetches!)
 ;(self as any).MonacoEnvironment = {
@@ -19,6 +19,8 @@ interface Props {
   jumpLine: { line: number; nonce: number } | null
   hardfaultLine: number | null
   diagnostics?: any[]
+  editorSettings?: EditorSettings
+  cursorLine?: number
   onChange: (content: string) => void
   onSave: () => void
   onRollback?: () => void
@@ -26,6 +28,7 @@ interface Props {
   onRejectPatch: (patchId: string) => void
   onCloseDiff: () => void
   onCursorMove: (line: number, col: number) => void
+  onJumpLine?: (line: number) => void
 }
 
 function guessMonacoLang(filePath: string): string {
@@ -48,6 +51,8 @@ export const MonacoEditorPane: React.FC<Props> = ({
   jumpLine,
   hardfaultLine,
   diagnostics,
+  editorSettings,
+  cursorLine = 1,
   onChange,
   onSave,
   onRollback,
@@ -55,6 +60,7 @@ export const MonacoEditorPane: React.FC<Props> = ({
   onRejectPatch,
   onCloseDiff,
   onCursorMove,
+  onJumpLine,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null)
@@ -75,12 +81,15 @@ export const MonacoEditorPane: React.FC<Props> = ({
         language: tab.language || 'c',
         theme: 'vs-dark',
         automaticLayout: true,
-        fontSize: 13,
-        fontFamily: 'Consolas, "Cascadia Code", "Courier New", monospace',
-        minimap: { enabled: true },
+        fontSize: editorSettings?.fontSize ?? 13,
+        fontFamily: editorSettings?.fontFamily ?? 'Consolas, "Cascadia Code", "Courier New", monospace',
+        tabSize: editorSettings?.tabSize ?? 4,
+        wordWrap: editorSettings?.wordWrap ?? 'off',
+        minimap: { enabled: editorSettings?.minimap ?? true },
+        lineNumbers: editorSettings?.lineNumbers ?? 'on',
         scrollBeyondLastLine: false,
-        renderWhitespace: 'selection',
-        bracketPairColorization: { enabled: true },
+        renderWhitespace: editorSettings?.renderWhitespace ?? 'selection',
+        bracketPairColorization: { enabled: editorSettings?.bracketPairColorization ?? true },
       })
       editorRef.current.onDidChangeModelContent(() => {
         if (!suppressChange.current && editorRef.current) {
@@ -105,6 +114,30 @@ export const MonacoEditorPane: React.FC<Props> = ({
       }
     }
   }, [tab?.path, activePatch])
+
+  // Live-apply unified VS Code Editor settings without recreating Monaco instance
+  useEffect(() => {
+    if (!editorSettings) return
+    if (editorRef.current) {
+      editorRef.current.updateOptions({
+        fontSize: editorSettings.fontSize,
+        fontFamily: editorSettings.fontFamily,
+        tabSize: editorSettings.tabSize,
+        wordWrap: editorSettings.wordWrap,
+        minimap: { enabled: editorSettings.minimap },
+        lineNumbers: editorSettings.lineNumbers,
+        renderWhitespace: editorSettings.renderWhitespace,
+        bracketPairColorization: { enabled: editorSettings.bracketPairColorization },
+      })
+    }
+    if (diffRef.current) {
+      diffRef.current.updateOptions({
+        renderSideBySide: editorSettings.diffSideBySide,
+        fontSize: editorSettings.fontSize,
+        fontFamily: editorSettings.fontFamily,
+      })
+    }
+  }, [editorSettings])
 
   // Keep external updates synced (e.g. after accepting a patch)
   useEffect(() => {
@@ -190,10 +223,10 @@ export const MonacoEditorPane: React.FC<Props> = ({
     const diff = monaco.editor.createDiffEditor(containerRef.current, {
       theme: 'vs-dark',
       automaticLayout: true,
-      renderSideBySide: true,
+      renderSideBySide: editorSettings?.diffSideBySide ?? true,
       readOnly: true,
-      fontSize: 13,
-      fontFamily: 'Consolas, "Cascadia Code", monospace',
+      fontSize: editorSettings?.fontSize ?? 13,
+      fontFamily: editorSettings?.fontFamily ?? 'Consolas, "Cascadia Code", monospace',
       scrollBeyondLastLine: false,
     })
     const lang = guessMonacoLang(activePatch.rel_path)
@@ -259,13 +292,53 @@ export const MonacoEditorPane: React.FC<Props> = ({
     )
   }
 
+  const showBreadcrumbs = editorSettings?.showBreadcrumbs !== false
+  const pathParts = tab.path.split('/')
+  const activeSymbol = (tab.symbols || [])
+    .filter((s) => s.line <= cursorLine)
+    .sort((a, b) => b.line - a.line)[0]
+
   return (
     <div className="flex flex-col h-full w-full bg-[#1e1e1e]">
-      <div className="flex items-center justify-between px-3 py-1 bg-[#252526] border-b border-[#333337] text-[11px] text-[#9d9d9d]">
-        <div className="flex items-center gap-2">
-          <span>{tab.path}</span>
-          <span className="px-1.5 py-0.2 rounded bg-[#007acc]/20 text-[#4fc1ff] uppercase">{tab.encoding}</span>
-          {tab.dirty && <span className="text-amber-400">● 未保存</span>}
+      <div className="flex items-center justify-between px-3 py-1 bg-[#252526] border-b border-[#333337] text-[11px] text-[#9d9d9d] shrink-0">
+        <div className="flex items-center gap-1 min-w-0 overflow-hidden">
+          {showBreadcrumbs ? (
+            <>
+              {pathParts.map((seg, i) => (
+                <React.Fragment key={`${seg}-${i}`}>
+                  {i > 0 && <ChevronRight size={11} className="text-[#666] shrink-0" />}
+                  <span className={i === pathParts.length - 1 ? 'text-[#e0e0e0] font-medium truncate' : 'text-[#9d9d9d] truncate'}>
+                    {seg}
+                  </span>
+                </React.Fragment>
+              ))}
+              {tab.symbols && tab.symbols.length > 0 && (
+                <>
+                  <ChevronRight size={11} className="text-[#666] shrink-0" />
+                  <select
+                    value={activeSymbol?.line || ''}
+                    onChange={(e) => {
+                      const ln = Number(e.target.value)
+                      if (ln > 0) onJumpLine?.(ln)
+                    }}
+                    className="bg-transparent text-[#4fc1ff] outline-none cursor-pointer text-[11px] max-w-[180px] truncate hover:bg-[#333337] rounded px-1"
+                    title="点击跳转到本文件函数或结构体"
+                  >
+                    {!activeSymbol && <option value="">选择符号…</option>}
+                    {tab.symbols.map((s, idx) => (
+                      <option key={`${s.name}-${idx}`} value={s.line} className="bg-[#252526] text-[#eee]">
+                        {s.kind === 'isr' ? '⚡ ' : s.kind === 'struct' ? 'S ' : s.kind === 'macro' ? 'M ' : '𝑓 '}{s.name} (:{s.line})
+                      </option>
+                    ))}
+                  </select>
+                </>
+              )}
+            </>
+          ) : (
+            <span className="text-[#d4d4d4] truncate">{tab.path}</span>
+          )}
+          <span className="ml-1.5 px-1.5 py-0.2 rounded bg-[#007acc]/20 text-[#4fc1ff] uppercase shrink-0">{tab.encoding}</span>
+          {tab.dirty && <span className="text-amber-400 shrink-0">● 未保存</span>}
         </div>
         <div className="flex items-center gap-1.5">
           {onRollback && (

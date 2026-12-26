@@ -123,9 +123,13 @@ class EdaBridgeManager:
         ad_path = self.env.scan().get("local_eda", {}).get("altium_designer", {}).get("path")
         x2_exe = None
         if ad_path:
-            cand = Path(ad_path) / "X2.exe"
-            if cand.exists():
-                x2_exe = str(cand)
+            ap = Path(ad_path)
+            if ap.is_file() and ap.name.lower() == "x2.exe":
+                x2_exe = str(ap)
+            else:
+                cand = ap / "X2.exe"
+                if cand.exists():
+                    x2_exe = str(cand)
         running = False
         try:
             for proc in psutil.process_iter(["name"]):

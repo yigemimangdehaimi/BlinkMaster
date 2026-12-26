@@ -69,9 +69,10 @@ LOGS_DIR = USER_DATA_DIR / "logs"
 CAPTURES_DIR = USER_DATA_DIR / "captures"
 TOOLCHAINS_DIR = USER_DATA_DIR / "toolchains"
 SNAPSHOTS_DIR = USER_DATA_DIR / "snapshots"
+USER_SKILLS_DIR = USER_DATA_DIR / "user_skills"
 ENDPOINT_FILE = USER_DATA_DIR / "runtime_endpoint.json"
 
-for _d in (CONFIG_DIR, LOGS_DIR, CAPTURES_DIR, TOOLCHAINS_DIR, SNAPSHOTS_DIR):
+for _d in (CONFIG_DIR, LOGS_DIR, CAPTURES_DIR, TOOLCHAINS_DIR, SNAPSHOTS_DIR, USER_SKILLS_DIR):
     _d.mkdir(parents=True, exist_ok=True)
 
 

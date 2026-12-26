@@ -84,6 +84,7 @@ hiddenimports = (
         "app.req_bom_advisor",
         "app.eda_bridge",
         "app.secret_store",
+        "app.settings_manager",
         "win32cred",
         "win32crypt",
         "pywintypes",

@@ -24,12 +24,14 @@ from app.orchestrator import SquadOrchestrator
 from app.paths import CAPTURES_DIR, DEMO_PROJECT_DIR, ENDPOINT_FILE, UI_DIST_DIR
 from app.req_bom_advisor import RequirementBomAdvisor
 from app.serial_hub import SerialHub, parse_c_struct_header
+from app.settings_manager import SETTINGS_FILE, SettingsManager
 from app.sim_eda import JLC_STACKUPS, audit_ioc_vs_netlist, calc_jlc_stackup_impedance, run_spice_sweep, run_spice_transient
 
 
 class BlinkMasterCore:
     def __init__(self) -> None:
         self.token = secrets.token_urlsafe(18)
+        self.settings = SettingsManager()
         self.env = EnvironmentManager()
         self.ide = CodeIdeEngine(DEMO_PROJECT_DIR)
         self.serial_hub = SerialHub()
@@ -39,6 +41,38 @@ class BlinkMasterCore:
         self.eda_bridge = EdaBridgeManager(self.env, self.ide, self.advisor)
         self.tools = AIToolsRegistry(self.ide, self.serial_hub, self.analyzer, self.mcu, self.advisor, self.eda_bridge)
         self.squad = SquadOrchestrator(self.tools)
+        self.apply_settings()
+
+    def apply_settings(self) -> None:
+        cfg = self.settings.get_all()
+        ed = cfg.get("editor", {})
+        self.ide.create_backup_snapshots = bool(ed.get("createBackupSnapshots", True))
+        self.ide.default_encoding = str(ed.get("defaultEncoding", "auto"))
+
+        ser = cfg.get("serial", {})
+        self.serial_hub.auto_experiment_allowed = bool(ser.get("autoExperimentAllowed", True))
+        self.serial_hub.max_target_rpm_limit = float(ser.get("maxTargetRpmLimit", 3000.0))
+        if ser.get("udpForwardEnabled"):
+            host = str(ser.get("udpForwardHost") or "127.0.0.1").strip()
+            port = int(ser.get("udpForwardPort", 1347))
+            self.serial_hub.udp_forward_addr = (host, port)
+        else:
+            self.serial_hub.udp_forward_addr = None
+
+        self.env.set_overrides(cfg.get("toolchains", {}))
+        self.squad.update_ai_prefs(cfg.get("ai", {}))
+
+    def settings_payload(self) -> dict[str, Any]:
+        s = self.settings.get_all()
+        disabled = s.get("ai", {}).get("disabledSkills", [])
+        return {
+            "ok": True,
+            "settings": s,
+            "defaults": self.settings.defaults(),
+            "squad": self.squad.public_config(),
+            "skills": self.squad.list_skills_detail(disabled),
+            "settings_file": str(SETTINGS_FILE),
+        }
 
     def shutdown(self) -> None:
         self.serial_hub.disconnect()
@@ -212,7 +246,9 @@ def create_app(core: BlinkMasterCore | None = None) -> tuple[FastAPI, BlinkMaste
     @app.post("/api/v1/serial/guardrail")
     async def serial_guardrail(req: Request) -> dict[str, Any]:
         body = await req.json()
-        c.serial_hub.auto_experiment_allowed = bool(body.get("auto_experiment_allowed", True))
+        allowed = bool(body.get("auto_experiment_allowed", True))
+        c.settings.update({"serial": {"autoExperimentAllowed": allowed}})
+        c.apply_settings()
         return c.serial_hub.status()
 
     @app.get("/api/v1/serial/logs")
@@ -408,6 +444,53 @@ def create_app(core: BlinkMasterCore | None = None) -> tuple[FastAPI, BlinkMaste
             },
             source="wizard",
         )
+
+    # --- Unified VS Code-style Settings Center ---
+    @app.get("/api/v1/settings")
+    def get_unified_settings() -> dict[str, Any]:
+        return c.settings_payload()
+
+    @app.post("/api/v1/settings")
+    async def update_unified_settings(req: Request) -> dict[str, Any]:
+        body = await req.json()
+        if body.get("reset_key"):
+            c.settings.reset_key(str(body["reset_key"]))
+        elif isinstance(body.get("settings"), dict):
+            c.settings.update(body["settings"], replace_all=bool(body.get("replace_all", False)))
+        if isinstance(body.get("squad"), dict):
+            c.squad.save_config(body["squad"])
+        c.apply_settings()
+        return c.settings_payload()
+
+    @app.post("/api/v1/settings/ai/test_connection")
+    async def test_ai_connection(req: Request) -> dict[str, Any]:
+        body = await req.json() if (await req.body()) else {}
+        return await asyncio.to_thread(
+            c.squad.test_relay_connection,
+            body.get("base_url"),
+            body.get("api_key"),
+            body.get("role_id"),
+        )
+
+    @app.post("/api/v1/settings/skills")
+    async def manage_user_skills(req: Request) -> dict[str, Any]:
+        body = await req.json()
+        action = str(body.get("action", "save")).lower()
+        try:
+            if action == "delete":
+                res = c.squad.delete_user_skill(str(body.get("slug", "")))
+            else:
+                res = c.squad.save_user_skill(
+                    slug=str(body.get("slug", "")),
+                    name=str(body.get("name", "")),
+                    description=str(body.get("description", "")),
+                    body=str(body.get("body", "")),
+                    always_apply=bool(body.get("always_apply", True)),
+                )
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        disabled = c.settings.get_all().get("ai", {}).get("disabledSkills", [])
+        return {**res, "skills": c.squad.list_skills_detail(disabled)}
 
     # --- AI Squad Cockpit ---
     @app.get("/api/v1/squad/config")

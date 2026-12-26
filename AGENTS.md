@@ -15,7 +15,7 @@
 
 ```text
 BlinkMaster/
-├── app/                     # Python 后端微内核与桌面启动器 (main.py / server.py / code_ide.py / serial_hub.py / mcu_devops.py / sim_eda.py / eda_bridge.py / req_bom_advisor.py / orchestrator.py / secret_store.py / env_manager.py / paths.py)
+├── app/                     # Python 后端微内核与桌面启动器 (main.py / server.py / settings_manager.py / code_ide.py / serial_hub.py / mcu_devops.py / sim_eda.py / eda_bridge.py / req_bom_advisor.py / orchestrator.py / secret_store.py / env_manager.py / paths.py)
 │   └── ai_bridge/           # AI 开放取数与量化分析层 (analyzer.py / tools_registry.py / mcp_protocol.py)
 ├── ui/                      # Vite + React + 100% 离线 Monaco + uPlot 前端源码（构建产物在 ui/dist/）
 ├── toolchains/ngspice/      # 随工程内嵌的便携式 ngspice-47（18 个 DLL + 7 个 XSPICE .cm + spinit）
@@ -25,7 +25,7 @@ BlinkMaster/
 ├── packaging/               # BlinkMaster.spec / version_info.txt / generate_icon.py / build_release.ps1
 ├── scripts/                 # env_doctor.py / bootstrap_toolchains.py / setup_dev_env.ps1
 ├── docs/                    # 设计蓝图、早期初稿、交接指南、toolchain_manifest.json
-├── dist/BlinkMaster/        # 已打包独立运行目录（含 点灯大师.exe，24.99 MB；总计 246.82 MB）
+├── dist/BlinkMaster/        # 已打包独立运行目录（含 点灯大师.exe，25.01 MB；总计 246.90 MB）
 ├── 启动点灯大师.cmd          # 一键启动已打包 EXE
 ├── 启动开发模式.cmd          # 一键启动开发态 app/main.py
 └── requirements.txt         # Python 依赖清单
@@ -53,14 +53,15 @@ BlinkMaster/
    - **每推进并自检通过一项功能或子里程碑**（确认 `git status` 无密钥、`*.dpapi.json`、`dist/`、`ui/dist/` 大体积产物混入，且 `--self-test` 通过后），**必须立即执行 `git add .` + `git commit -m "..."`，随后运行 `& "d:\AI_workspace\BlinkMaster\embedded-agent-runtime\.venv\Scripts\python.exe" scripts\github_sync.py` 推送至 GitHub（`origin main`）完成远端备份**，严禁积压多个功能不上传。
    - 同步脚本通过官方 GitHub CLI API（`C:\Users\31669\.gemini\config\plugins\github\skills\github\scripts\gh.cmd api`）直传 Git Data，免去 Windows `schannel` 吊销报错与凭据弹窗；本仓库作者身份：`yigemimangdehaimi <139201864+yigemimangdehaimi@users.noreply.github.com>`（严禁在命令行打印 `GH_TOKEN` 或 `gh auth token`）。
 
-## 4. 当前状态与下一步（M1–M5 已全通，仅剩 M6 发行安装器）
+## 4. 当前状态与下一步（M1–M5.5 已全通，仅剩 M6 发行安装器）
 
-- **已完成并验证通过（`点灯大师.exe --self-test` 退出码 `0`，11/11 `all_ok: true`，15 个 MCP 工具，零外部 CDN）**：
+- **已完成并验证通过（`点灯大师.exe --self-test` 退出码 `0`，12/12 `all_ok: true`，15 个 MCP 工具，零外部 CDN；GitHub Release `v1.5.0` 已发布）**：
   - **M1**：离线 VS Code 工作台、Keil `.uvprojx` + `GBK` + `tree-sitter-c` 符号解析、`SIM-STM32-FOC` + `SciPy` 抓数分析出图、`/mcp`、`libngspice-0.dll` 瞬态仿真 + 嘉立创 `7628` 阻抗 + `.ioc` 网表审查、PyInstaller 独立 EXE 打包。
   - **M2**：多轮 OpenAI `tool_calls` SSE 流式闭环、5 角色独立模型、`win32cred` + `DPAPI` 双层加密凭据库、`HardwareBlackboard`、`@` 引用、`MCP resources/prompts`、实验护栏与 `.bak` 快照回滚。
   - **M2.5**：对标 `microsoft/vscode` 的可拖拽 `Sash` 分屏与折叠持久化、`QuickInput`（`Ctrl+P` / `@` / `>` 命令面板）、集成 PowerShell 终端、打开任意本地工程目录、多文件 `Working Set` 审批、Monaco GCC 波浪线；修复 `SKIP_DIRS` 误匹配绝对路径 `dist/` 的隐藏问题。
   - **M3**：`app/req_bom_advisor.py` 与双栏「需求拆解与元器件选型工作台」模态框（真实立创 `Cxxxxx` 编号、SMT 基础库优先、防冲突引脚预算、一键导出 `Hardware/BOM_JLCPCB_SMT.csv` + `hardware_spec.json` + `User/board_pinmux.h` Diff 补丁及共享黑板同步）。
   - **M4**：VS Code `Run & Debug` 侧边栏（`pyelftools` `.elf` 符号与 Flash/RAM 内存条、`flash_lock()` 分步烧录进度条、`pyOCD`/虚拟目标无停机 `Live Watch` 采样与在线改参、`CMSIS-SVD` 中文位域解码器，新增 `mcu_live_watch` / `mcu_inspect_svd`）。
   - **M5**：外部 EDA 实时双向桥 — `eda_plugins/jlceda_bridge/`（自动打包 `.eext` + `/ws/eda/jlceda` WebSocket JSON-RPC 网关）+ `eda_plugins/altium_bridge/`（`X2.exe -RScriptingSystem:RunScript` 进程桥与定制 `.pas` 生成）+ `libngspice-0.dll` 批量阻容 Sweep 暗黑对比图（新增 `sim_run_spice_sweep` / `eda_external_bridge`，总计 **15 个 MCP 工具**）。
+  - **M5.5（统一 VS Code 设置中心与工作台 UI 优化）**：对标 `microsoft/vscode` `settingsEditor2.ts`，新增 `app/settings_manager.py`（`settings.json` 持久化、零明文密钥剥离护栏、自定义 `user_skills` `SKILL.md` 增删、中转站 `/models` 探针与模型发现、单遍 `os.walk` 工具链加速扫描）与 `ui/src/components/SettingsEditorPane.tsx`（左侧 `tocTree` 分类、实时搜索与 `@modified`、离线 Monaco JSON 切换、中转站预设与 5 角色独立模型/提示词矩阵）；活动栏底部管理齿轮、`Ctrl+,`、Monaco 面包屑符号导航、实时选项同步、右侧驾驶舱精简联动及状态栏快捷跳转。
 - **下一步优先级（详见 `docs/04-点灯大师_软硬协同与需求选型架构升级计划_v3.0.md` 与 `docs/03-工程交接与后续开发指南_Handoff.md`）**：
   1. **M6（依赖管家下载中心与双形态发布）**：流式下载 + SHA-256 校验解压（`arm-gnu-toolchain`、`openocd`、`clangd`、`stm32-svd-pack`）与绿色版 `.zip` / Inno Setup 安装器 / GitHub Release。

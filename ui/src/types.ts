@@ -138,3 +138,86 @@ export interface SnapshotItem {
   size: number
   created_ms: number
 }
+
+export type SettingsSectionId =
+  | 'editor'
+  | 'workbench'
+  | 'ai_models'
+  | 'ai_skills_mcp'
+  | 'serial'
+  | 'toolchains'
+
+export interface EditorSettings {
+  fontSize: number
+  fontFamily: string
+  tabSize: number
+  wordWrap: 'off' | 'on'
+  minimap: boolean
+  lineNumbers: 'on' | 'relative' | 'off'
+  renderWhitespace: 'selection' | 'all' | 'none'
+  bracketPairColorization: boolean
+  defaultEncoding: 'auto' | 'utf-8' | 'gbk'
+  createBackupSnapshots: boolean
+  diffSideBySide: boolean
+  showBreadcrumbs: boolean
+}
+
+export interface WorkbenchSettings {
+  defaultTreeMode: 'keil' | 'physical'
+  uiFontScale: number
+  restoreLastWorkspace: boolean
+  defaultBottomTab: 'scope' | 'terminal' | 'serial' | 'problems'
+  confirmAcceptAllPatches: boolean
+}
+
+export interface AiSettings {
+  temperature: number
+  maxTokens: number
+  maxToolRounds: number
+  enableThinkingStream: boolean
+  enableVisionMultimodal: boolean
+  autoInjectSkills: boolean
+  disabledSkills: string[]
+  globalSystemPrompt: string
+  rolePrompts: Record<string, string>
+}
+
+export interface SerialSettings {
+  defaultBaudrate: number
+  defaultProtocol: 'justfloat' | 'firewater' | 'raw' | 'binary_struct'
+  scopeWindowPoints: number
+  autoExperimentAllowed: boolean
+  maxTargetRpmLimit: number
+  udpForwardEnabled: boolean
+  udpForwardHost: string
+  udpForwardPort: number
+}
+
+export interface ToolchainSettings {
+  gccPath: string
+  addr2linePath: string
+  openocdPath: string
+  cubeProgrammerPath: string
+  jlcedaPath: string
+  altiumX2Path: string
+  mcpPreferredPort: number
+}
+
+export interface AppSettings {
+  editor: EditorSettings
+  workbench: WorkbenchSettings
+  ai: AiSettings
+  serial: SerialSettings
+  toolchains: ToolchainSettings
+}
+
+export interface SkillDetailItem {
+  slug: string
+  name: string
+  description: string
+  source: 'builtin' | 'user'
+  always_apply: boolean
+  enabled: boolean
+  body: string
+  path: string
+}

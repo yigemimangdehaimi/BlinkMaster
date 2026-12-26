@@ -2,7 +2,7 @@
 
 > 面向嵌入式软硬件工程师的独立 Windows 桌面 AI IDE —— **VS Code 五区工作台 + Keil `.uvprojx`/`GBK` 双模代码编辑 + 全串口 `VOFA+` 示波器 + AI 自动抓数与 `SciPy` 量化分析接口（`MCP` / `OpenAPI`）+ `libngspice-0.dll` 与嘉立创叠层阻抗/网表审查**。
 >
-> **开源仓库**：[github.com/yigemimangdehaimi/BlinkMaster](https://github.com/yigemimangdehaimi/BlinkMaster) ｜ **许可协议**：[MIT License](./LICENSE) ｜ **当前状态**：`v1.5 · M1–M5 Verified (11/11 Frozen Self-Tests Passing, 15 MCP Tools)`
+> **开源仓库**：[github.com/yigemimangdehaimi/BlinkMaster](https://github.com/yigemimangdehaimi/BlinkMaster) ｜ **许可协议**：[MIT License](./LICENSE) ｜ **当前状态**：`v1.5.5 · M1–M5.5 Verified (12/12 Self-Tests Passing, 15 MCP Tools, v1.5.0 Released)`
 
 ## 1. 迁移到新文件夹怎么打开？
 
@@ -19,7 +19,8 @@
   1. 左侧 **Keil 分组 / 物理树** 切换查看 `GBK` 编码 `User/main.c`，点击 **C/C++ 符号大纲** 跳转；
   2. 底部 **`VOFA+` 实时示波器** 观察虚拟 `SIM-STM32-FOC` 200Hz 波形，点 **AI 激励抓数 + SciPy 分析** 弹窗查看诊断图；
   3. 右侧 **AI 战队驾驶舱** 一键体验 `PID 自动整定`（弹窗进入 **Monaco DiffEditor** 审批红绿补丁）、`HardFault 源码定位`、`.ioc 与网表冲突审查`；
-  4. 左侧 **MCP 接口中心** 一键复制 JSON 配置，供 Cursor / Antigravity / Claude Desktop 外部 AI 自动抓数分析。
+  4. 左侧 **MCP 接口中心** 一键复制 JSON 配置，供 Cursor / Antigravity / Claude Desktop 外部 AI 自动抓数分析；
+  5. 点击活动栏左下角 **⚙ 管理图标** 或按 **`Ctrl+,`** 打开统一 **VS Code 风格设置中心**（集中配置编辑器、工作台、AI 中转站/加密凭据/五角色模型与提示词、自定义 `SKILL.md` 技能、串口/UDP 转发及外部工具链路径，支持 `{ } 打开设置 (JSON)`）。
 
 ## 3. 继续开发与重新打包
 

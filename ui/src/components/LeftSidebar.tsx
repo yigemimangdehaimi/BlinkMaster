@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import {
   Folder, FolderOpen, FileCode, ChevronRight, ChevronDown, Search, Bug, Cpu,
   Zap, CheckCircle2, AlertTriangle, Copy, Check, Wrench, PlugZap,
@@ -13,6 +13,7 @@ interface Props {
   symbols: SymbolItem[]
   envInfo: any
   aiToolsData: any
+  defaultTreeMode?: 'keil' | 'physical'
   onOpenFile: (path: string, line?: number) => void
   onJumpLine: (line: number) => void
   onBuild: () => Promise<any>
@@ -63,10 +64,13 @@ const FileTreeView: React.FC<{ nodes: TreeNode[]; depth?: number; onOpen: (p: st
 }
 
 export const LeftSidebar: React.FC<Props> = ({
-  view, workspace, symbols, envInfo, aiToolsData,
+  view, workspace, symbols, envInfo, aiToolsData, defaultTreeMode = 'keil',
   onOpenFile, onJumpLine, onBuild, onFlash, onDecodeFault, onRunSpice, onCalcStackup, onAuditEda, onSearch,
 }) => {
-  const [treeMode, setTreeMode] = useState<'keil' | 'physical'>('keil')
+  const [treeMode, setTreeMode] = useState<'keil' | 'physical'>(defaultTreeMode)
+  useEffect(() => {
+    setTreeMode(defaultTreeMode)
+  }, [defaultTreeMode])
   const [searchQ, setSearchQ] = useState('')
   const [searchHits, setSearchHits] = useState<any[]>([])
   const [mcuOut, setMcuOut] = useState<any>(null)

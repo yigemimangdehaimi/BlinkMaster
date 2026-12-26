@@ -174,6 +174,8 @@ class CodeIdeEngine:
         self.active_selection: str = ""
         self.diagnostics: list[dict[str, Any]] = []
         self.hardfault_marker: dict[str, Any] | None = None
+        self.create_backup_snapshots: bool = True
+        self.default_encoding: str = "auto"
         self._patches: dict[str, StagedPatch] = {}
         self.recent_workspaces: list[str] = self._load_recent_workspaces()
 
@@ -454,11 +456,15 @@ class CodeIdeEngine:
     def save_file(self, rel_or_abs: str, content: str, encoding: str | None = None) -> dict[str, Any]:
         fp = self._safe_resolve(rel_or_abs)
         if fp.exists():
-            # Keep timestamped backup snapshot for rollback safety
-            snap = SNAPSHOTS_DIR / f"{int(time.time() * 1000)}_{fp.name}.bak"
-            snap.write_bytes(fp.read_bytes())
+            raw_old = fp.read_bytes()
+            if self.create_backup_snapshots:
+                # Keep timestamped backup snapshot for rollback safety
+                snap = SNAPSHOTS_DIR / f"{int(time.time() * 1000)}_{fp.name}.bak"
+                snap.write_bytes(raw_old)
             if not encoding:
-                encoding, _ = detect_encoding_and_decode(fp.read_bytes())
+                encoding, _ = detect_encoding_and_decode(raw_old)
+        elif not encoding and self.default_encoding in {"utf-8", "gbk"}:
+            encoding = self.default_encoding
         enc = (encoding or "utf-8").lower()
         if enc in {"gb2312", "cp936"}:
             enc = "gbk"

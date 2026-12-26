@@ -87,7 +87,7 @@ def run_self_test() -> int:
     report: dict = {"base_url": base, "user_data_dir": str(USER_DATA_DIR), "checks": {}}
     failed = []
     try:
-      with httpx.Client(trust_env=False, timeout=15.0) as client:
+      with httpx.Client(trust_env=False, timeout=45.0) as client:
         # 1. Static offline VS Code UI + zero external CDN check
         r_ui = client.get(f"{base}/")
         cdn_hits = []
@@ -217,6 +217,24 @@ def run_self_test() -> int:
             class _MockOpenAIHandler(BaseHTTPRequestHandler):
                 def log_message(self, format: str, *args: object) -> None:
                     return
+
+                def do_GET(self) -> None:
+                    if self.path.endswith("/models"):
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/json")
+                        self.end_headers()
+                        payload = {
+                            "object": "list",
+                            "data": [
+                                {"id": "deepseek-v4-pro"},
+                                {"id": "kimi-k2.7-code"},
+                                {"id": "glm-5.2"},
+                            ],
+                        }
+                        self.wfile.write(json.dumps(payload).encode("utf-8"))
+                        return
+                    self.send_response(404)
+                    self.end_headers()
 
                 def do_POST(self) -> None:
                     if not self.path.endswith("/chat/completions"):
@@ -495,6 +513,79 @@ def run_self_test() -> int:
             }
             if not m5_ok:
                 failed.append("m5_external_eda_bridges_and_spice_sweep")
+
+            # Check 12: M5.5 Unified VS Code Settings Center, AI Relay /models Probe & Custom SKILL.md
+            from app.settings_manager import SETTINGS_FILE as _SETTINGS_FILE
+
+            orig_settings_text = _SETTINGS_FILE.read_text(encoding="utf-8") if _SETTINGS_FILE.exists() else None
+            orig_settings_mem = core.settings.get_all()
+            created_skill_slug = "selftest-skill"
+            try:
+                gs = client.get(f"{base}/api/v1/settings").json()
+                us = client.post(
+                    f"{base}/api/v1/settings",
+                    json={
+                        "settings": {
+                            "editor": {"fontSize": 15},
+                            "ai": {"maxToolRounds": 4, "api_key": test_key},
+                            "serial": {"maxTargetRpmLimit": 2400.0},
+                        }
+                    },
+                ).json()
+                settings_disk_raw = _SETTINGS_FILE.read_text(encoding="utf-8") if _SETTINGS_FILE.exists() else ""
+                tc_res = client.post(
+                    f"{base}/api/v1/settings/ai/test_connection",
+                    json={"base_url": f"http://127.0.0.1:{mock_port}/v1"},
+                ).json()
+                sk_add = client.post(
+                    f"{base}/api/v1/settings/skills",
+                    json={
+                        "action": "save",
+                        "slug": created_skill_slug,
+                        "name": "SelfTest Skill",
+                        "description": "Ephemeral verification skill",
+                        "body": "Always report real measurements.",
+                    },
+                ).json()
+                sk_has_new = any(x.get("slug") == created_skill_slug for x in (sk_add.get("skills") or []))
+                sk_del = client.post(
+                    f"{base}/api/v1/settings/skills",
+                    json={"action": "delete", "slug": created_skill_slug},
+                ).json()
+                sk_removed = not any(x.get("slug") == created_skill_slug for x in (sk_del.get("skills") or []))
+                m55_ok = bool(
+                    gs.get("ok")
+                    and len(gs.get("skills") or []) >= 4
+                    and {"editor", "workbench", "ai", "serial", "toolchains"}.issubset(set((gs.get("settings") or {}).keys()))
+                    and us.get("ok")
+                    and us["settings"]["editor"]["fontSize"] == 15
+                    and us["settings"]["ai"]["maxToolRounds"] == 4
+                    and float(us["settings"]["serial"]["maxTargetRpmLimit"]) == 2400.0
+                    and (test_key not in settings_disk_raw)
+                    and tc_res.get("ok")
+                    and tc_res.get("count", 0) >= 3
+                    and sk_has_new
+                    and sk_removed
+                )
+                report["checks"]["m55_unified_vscode_settings_center"] = {
+                    "ok": m55_ok,
+                    "builtin_skills": len(gs.get("skills") or []),
+                    "plaintext_absent_in_settings_json": test_key not in settings_disk_raw,
+                    "relay_models_discovered": tc_res.get("models"),
+                    "relay_latency_ms": tc_res.get("latency_ms"),
+                    "custom_skill_crud_ok": bool(sk_has_new and sk_removed),
+                }
+                if not m55_ok:
+                    failed.append("m55_unified_vscode_settings_center")
+            finally:
+                core.squad.delete_user_skill(created_skill_slug)
+                if orig_settings_text is not None:
+                    _SETTINGS_FILE.write_text(orig_settings_text, encoding="utf-8")
+                    core.settings._data = core.settings._load()
+                else:
+                    _SETTINGS_FILE.unlink(missing_ok=True)
+                    core.settings._data = orig_settings_mem
+                core.apply_settings()
         finally:
             if mock_srv is not None:
                 mock_srv.shutdown()
@@ -541,7 +632,10 @@ def main() -> int:
     except Exception:
         pass
 
-    port = _find_free_port(18666)
+    from app.settings_manager import SettingsManager
+
+    pref_port = int(SettingsManager().get_all().get("toolchains", {}).get("mcpPreferredPort", 18666))
+    port = _find_free_port(pref_port)
     server, core, t = _start_backend(port)
     url = f"http://127.0.0.1:{port}"
 

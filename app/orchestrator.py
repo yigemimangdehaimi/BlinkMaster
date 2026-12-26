@@ -14,7 +14,7 @@ import httpx
 import yaml
 
 from app.ai_bridge.tools_registry import AIToolsRegistry, summarize_tool_output
-from app.paths import CONFIG_DIR, SKILLS_DIR
+from app.paths import CONFIG_DIR, SKILLS_DIR, USER_SKILLS_DIR
 from app.secret_store import delete_secret, load_secret, mask_secret, save_secret
 
 CONFIG_FILE = CONFIG_DIR / "models_config.json"
@@ -88,15 +88,17 @@ DEFAULT_ROLES: list[dict[str, Any]] = [
 ROLE_BY_ID = {r["id"]: r for r in DEFAULT_ROLES}
 
 
-def load_skills() -> list[dict[str, Any]]:
-    skills: list[dict[str, Any]] = []
-    if not SKILLS_DIR.exists():
-        return skills
-    for md in sorted(SKILLS_DIR.rglob("SKILL.md")):
+def _load_skills_from_dir(base_dir: Path, source: str) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    if not base_dir.exists():
+        return items
+    for md in sorted(base_dir.rglob("SKILL.md")):
         raw = md.read_text(encoding="utf-8", errors="ignore")
-        name = md.parent.name
+        slug = md.parent.name
+        name = slug
         desc = ""
         body = raw
+        always_apply = source == "user"
         if raw.startswith("---"):
             parts = raw.split("---", 2)
             if len(parts) == 3:
@@ -104,11 +106,34 @@ def load_skills() -> list[dict[str, Any]]:
                     fm = yaml.safe_load(parts[1]) or {}
                     name = str(fm.get("name", name))
                     desc = str(fm.get("description", ""))
+                    if "always_apply" in fm:
+                        always_apply = bool(fm.get("always_apply"))
                     body = parts[2].strip()
                 except Exception:
                     pass
-        skills.append({"name": name, "description": desc, "path": str(md), "body": body})
+        items.append({
+            "slug": slug,
+            "name": name,
+            "description": desc,
+            "path": str(md),
+            "body": body,
+            "source": source,
+            "always_apply": always_apply,
+        })
+    return items
+
+
+def load_skills() -> list[dict[str, Any]]:
+    skills = _load_skills_from_dir(SKILLS_DIR, "builtin")
+    skills.extend(_load_skills_from_dir(USER_SKILLS_DIR, "user"))
     return skills
+
+
+def _sanitize_skill_slug(slug: str) -> str:
+    clean = re.sub(r"[^a-zA-Z0-9_-]+", "-", (slug or "").strip().lower()).strip("-_")
+    if not clean:
+        raise ValueError("技能标识 slug 仅允许字母、数字、中划线和下划线")
+    return clean[:64]
 
 
 def _merge_roles(saved_roles: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
@@ -177,8 +202,146 @@ class SquadOrchestrator:
         self.registry = registry
         self.skills = load_skills()
         self.config = self._load_config()
+        self.ai_prefs: dict[str, Any] = {
+            "temperature": 0.25,
+            "maxTokens": 2048,
+            "maxToolRounds": MAX_TOOL_ROUNDS,
+            "enableThinkingStream": True,
+            "enableVisionMultimodal": True,
+            "autoInjectSkills": True,
+            "disabledSkills": [],
+            "globalSystemPrompt": "",
+            "rolePrompts": {},
+        }
         self.history: list[dict[str, str]] = []
         self.role_notes: deque[dict[str, Any]] = deque(maxlen=20)
+
+    def update_ai_prefs(self, ai_cfg: dict[str, Any] | None) -> None:
+        if not isinstance(ai_cfg, dict):
+            return
+        self.ai_prefs = {
+            "temperature": float(ai_cfg.get("temperature", 0.25)),
+            "maxTokens": int(ai_cfg.get("maxTokens", 2048)),
+            "maxToolRounds": max(1, min(12, int(ai_cfg.get("maxToolRounds", MAX_TOOL_ROUNDS)))),
+            "enableThinkingStream": bool(ai_cfg.get("enableThinkingStream", True)),
+            "enableVisionMultimodal": bool(ai_cfg.get("enableVisionMultimodal", True)),
+            "autoInjectSkills": bool(ai_cfg.get("autoInjectSkills", True)),
+            "disabledSkills": list(ai_cfg.get("disabledSkills") or []),
+            "globalSystemPrompt": str(ai_cfg.get("globalSystemPrompt") or ""),
+            "rolePrompts": dict(ai_cfg.get("rolePrompts") or {}),
+        }
+
+    def reload_skills(self) -> list[dict[str, Any]]:
+        self.skills = load_skills()
+        return self.skills
+
+    def list_skills_detail(self, disabled_skills: list[str] | None = None) -> list[dict[str, Any]]:
+        dis = set(disabled_skills if disabled_skills is not None else self.ai_prefs.get("disabledSkills", []))
+        out: list[dict[str, Any]] = []
+        for s in self.skills:
+            slug = s.get("slug") or s["name"]
+            out.append({
+                "slug": slug,
+                "name": s["name"],
+                "description": s["description"],
+                "source": s.get("source", "builtin"),
+                "always_apply": bool(s.get("always_apply", False)),
+                "enabled": (slug not in dis) and (s["name"] not in dis),
+                "body": s["body"],
+                "path": s["path"],
+            })
+        return out
+
+    def save_user_skill(
+        self,
+        slug: str,
+        name: str,
+        description: str,
+        body: str,
+        always_apply: bool = True,
+    ) -> dict[str, Any]:
+        safe_slug = _sanitize_skill_slug(slug)
+        skill_dir = USER_SKILLS_DIR / safe_slug
+        skill_dir.mkdir(parents=True, exist_ok=True)
+        fm = {
+            "name": (name or safe_slug).strip(),
+            "description": (description or "").strip(),
+            "always_apply": bool(always_apply),
+        }
+        content = f"---\n{yaml.safe_dump(fm, allow_unicode=True, sort_keys=False).strip()}\n---\n\n{(body or '').strip()}\n"
+        (skill_dir / "SKILL.md").write_text(content, encoding="utf-8")
+        self.reload_skills()
+        return {"ok": True, "slug": safe_slug, "path": str(skill_dir / "SKILL.md")}
+
+    def delete_user_skill(self, slug: str) -> dict[str, Any]:
+        import shutil
+
+        safe_slug = _sanitize_skill_slug(slug)
+        skill_dir = (USER_SKILLS_DIR / safe_slug).resolve()
+        if str(skill_dir).lower().startswith(str(USER_SKILLS_DIR.resolve()).lower()) and skill_dir.exists():
+            shutil.rmtree(skill_dir, ignore_errors=True)
+        self.reload_skills()
+        return {"ok": True, "slug": safe_slug}
+
+    def test_relay_connection(
+        self,
+        base_url: str | None = None,
+        api_key: str | None = None,
+        role_id: str | None = None,
+    ) -> dict[str, Any]:
+        role = self._get_role(role_id) if role_id and role_id in ROLE_BY_ID else None
+        eff_url = (base_url or (role.get("base_url") if role else None) or self.config.get("base_url") or "").strip().rstrip("/")
+        if not eff_url:
+            return {"ok": False, "error": "Base URL 不能为空", "models": []}
+        cand_key = str(api_key or "").strip()
+        if cand_key and not cand_key.startswith("****"):
+            eff_key = cand_key
+        elif role:
+            _, eff_key = self._resolve_endpoint_and_key(role)
+        else:
+            eff_key, _ = load_secret("default")
+
+        is_loopback = any(h in eff_url for h in ("127.0.0.1", "localhost"))
+        headers = {"Accept": "application/json"}
+        if eff_key:
+            headers["Authorization"] = f"Bearer {eff_key}"
+        t0 = time.perf_counter()
+        try:
+            with httpx.Client(trust_env=not is_loopback, timeout=10.0) as client:
+                resp = client.get(f"{eff_url}/models", headers=headers)
+            latency_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+            if resp.status_code >= 400:
+                return {
+                    "ok": False,
+                    "base_url": eff_url,
+                    "status_code": resp.status_code,
+                    "latency_ms": latency_ms,
+                    "error": f"HTTP {resp.status_code}: {resp.text[:220]}",
+                    "models": [],
+                }
+            data = resp.json()
+            raw_list = data.get("data") if isinstance(data, dict) else (data if isinstance(data, list) else [])
+            models = sorted({
+                str(m.get("id") if isinstance(m, dict) else m).strip()
+                for m in (raw_list or [])
+                if (isinstance(m, dict) and m.get("id")) or (isinstance(m, str) and m.strip())
+            })
+            return {
+                "ok": True,
+                "base_url": eff_url,
+                "latency_ms": latency_ms,
+                "count": len(models),
+                "models": models,
+                "used_saved_key": bool(eff_key and not (cand_key and not cand_key.startswith("****"))),
+            }
+        except Exception as exc:
+            return {
+                "ok": False,
+                "base_url": eff_url,
+                "latency_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+                "error": str(exc),
+                "models": [],
+            }
 
     def _write_config_disk(self) -> None:
         CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -355,12 +518,23 @@ class SquadOrchestrator:
         return self._get_role("lead")
 
     def _match_skills(self, prompt: str, role_id: str) -> list[dict[str, Any]]:
+        if not self.ai_prefs.get("autoInjectSkills", True):
+            return []
+        disabled = set(self.ai_prefs.get("disabledSkills") or [])
         low = prompt.lower()
         matched: list[dict[str, Any]] = []
         for s in self.skills:
+            slug = s.get("slug") or s["name"]
+            if slug in disabled or s["name"] in disabled:
+                continue
             nm = s["name"].lower()
             hit = False
-            if "pid" in nm and (any(k in low for k in ("pid", "超调", "阶跃", "整定", "step")) or role_id in ("triage", "firmware")):
+            if s.get("source") == "user":
+                if s.get("always_apply", True):
+                    hit = True
+                elif slug.lower() in low or nm in low:
+                    hit = True
+            elif "pid" in nm and (any(k in low for k in ("pid", "超调", "阶跃", "整定", "step")) or role_id in ("triage", "firmware")):
                 hit = True
             elif "hardfault" in nm and (any(k in low for k in ("hardfault", "cfsr", "bfar", "fault", "崩溃", "异常")) or role_id == "triage"):
                 hit = True
@@ -715,6 +889,12 @@ class SquadOrchestrator:
         ]
         if skill_block:
             sys_parts.append(f"已按需加载的完整 SKILL.md 技能规范：\n\n{skill_block}")
+        global_sp = str(self.ai_prefs.get("globalSystemPrompt") or "").strip()
+        if global_sp:
+            sys_parts.append(f"用户全局附加指令：\n{global_sp}")
+        role_sp = str((self.ai_prefs.get("rolePrompts") or {}).get(role["id"]) or "").strip()
+        if role_sp:
+            sys_parts.append(f"当前角色【{role['name']}】用户自定义提示词：\n{role_sp}")
         if mention_ctx:
             sys_parts.append(f"用户 @ 引用的实时上下文：\n\n{mention_ctx}")
 
@@ -723,7 +903,12 @@ class SquadOrchestrator:
 
         user_content: Any = user_prompt
         used_image = False
-        if role["id"] == "vision" and ctx.get("attach_image", True) and self.registry.last_capture:
+        if (
+            self.ai_prefs.get("enableVisionMultimodal", True)
+            and role["id"] == "vision"
+            and ctx.get("attach_image", True)
+            and self.registry.last_capture
+        ):
             plot_path = self.registry.last_capture.get("plot_path")
             if plot_path and Path(plot_path).exists():
                 b64 = base64.b64encode(Path(plot_path).read_bytes()).decode("ascii")
@@ -747,9 +932,13 @@ class SquadOrchestrator:
         last_audit: dict[str, Any] | None = None
         final_text = ""
 
+        max_rounds = max(1, min(12, int(self.ai_prefs.get("maxToolRounds", MAX_TOOL_ROUNDS))))
+        eff_temp = float(self.ai_prefs.get("temperature", 0.25))
+        eff_max_tokens = int(self.ai_prefs.get("maxTokens", 2048))
+
         try:
             with httpx.Client(trust_env=not is_loopback, timeout=60.0) as client:
-                for round_idx in range(1, MAX_TOOL_ROUNDS + 1):
+                for round_idx in range(1, max_rounds + 1):
                     if self.registry.serial_hub.emergency_stopped and round_idx > 1:
                         warn_txt = "\n\n[已触发全局急停，终止后续自动工具调用]"
                         final_text += warn_txt
@@ -762,7 +951,8 @@ class SquadOrchestrator:
                         "tools": openai_tools,
                         "tool_choice": "auto",
                         "stream": True,
-                        "temperature": 0.25,
+                        "temperature": eff_temp,
+                        "max_tokens": eff_max_tokens,
                     }
 
                     content_buf, tool_calls_acc = yield from self._stream_one_round(
@@ -844,7 +1034,8 @@ class SquadOrchestrator:
                         "model": model,
                         "messages": messages + [{"role": "user", "content": "请基于以上工具执行结果输出最终简洁的工程结论与建议。"}],
                         "stream": True,
-                        "temperature": 0.25,
+                        "temperature": eff_temp,
+                        "max_tokens": eff_max_tokens,
                     }
                     synth_txt, _ = yield from self._stream_one_round(client, url, headers, synth_body, False, messages, user_prompt)
                     final_text += synth_txt
@@ -912,7 +1103,7 @@ class SquadOrchestrator:
             if not isinstance(delta, dict):
                 return
             r_delta = delta.get("reasoning_content") or delta.get("thinking")
-            if r_delta:
+            if r_delta and self.ai_prefs.get("enableThinkingStream", True):
                 yield {"type": "thinking_delta", "delta": str(r_delta)}
             c_delta = delta.get("content")
             if isinstance(c_delta, str) and c_delta:

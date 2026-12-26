@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Files, Search, Cpu, Zap, PlugZap, Wrench, X, Terminal, Activity, AlertCircle,
-  Lightbulb, OctagonX, FolderOpen, FileDiff, TerminalSquare, Check, ClipboardList,
+  Lightbulb, OctagonX, FolderOpen, FileDiff, TerminalSquare, Check, ClipboardList, Settings,
 } from 'lucide-react'
 import { ActivityView, LeftSidebar } from './components/LeftSidebar'
 import { MonacoEditorPane } from './components/MonacoEditorPane'
@@ -9,7 +9,13 @@ import { RightAgentCockpit } from './components/RightAgentCockpit'
 import { QuickCommandItem, QuickFileItem, QuickInputModal } from './components/QuickInputModal'
 import { TerminalPane } from './components/TerminalPane'
 import { RequirementWizardModal } from './components/RequirementWizardModal'
-import { CaptureResult, OpenTab, SerialLog, SerialSample, StagedPatch, WorkspaceData } from './types'
+import { SettingsEditorPane } from './components/SettingsEditorPane'
+import {
+  AppSettings, CaptureResult, OpenTab, SerialLog, SerialSample,
+  SettingsSectionId, SkillDetailItem, StagedPatch, WorkspaceData,
+} from './types'
+
+const SETTINGS_TAB_PATH = '__settings__'
 
 const LAYOUT_KEY = 'blinkmaster_layout_v1'
 
@@ -55,6 +61,12 @@ export default function App() {
   const [envInfo, setEnvInfo] = useState<any>(null)
   const [aiToolsData, setAiToolsData] = useState<any>(null)
   const [squadCfg, setSquadCfg] = useState<any>(null)
+  const [appSettings, setAppSettings] = useState<AppSettings | null>(null)
+  const [defaultSettings, setDefaultSettings] = useState<AppSettings | null>(null)
+  const [skillsList, setSkillsList] = useState<SkillDetailItem[]>([])
+  const [settingsFile, setSettingsFile] = useState<string>('')
+  const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('ai_models')
+  const [settingsJsonMode, setSettingsJsonMode] = useState(false)
   const [samples, setSamples] = useState<SerialSample[]>([])
   const [logs, setLogs] = useState<SerialLog[]>([])
   const [serialStatus, setSerialStatus] = useState<any>(null)
@@ -71,6 +83,7 @@ export default function App() {
     input: '',
   })
   const samplesBuf = useRef<SerialSample[]>([])
+  const scopeLimitRef = useRef<number>(360)
 
   const notify = (msg: string) => {
     setToast(msg)
@@ -95,17 +108,87 @@ export default function App() {
     return ws
   }
 
+  const applySettingsResponse = (res: any) => {
+    if (!res?.ok) return
+    if (res.settings) {
+      setAppSettings(res.settings)
+      scopeLimitRef.current = Number(res.settings.serial?.scopeWindowPoints || 360)
+    }
+    if (res.defaults) setDefaultSettings(res.defaults)
+    if (res.squad) setSquadCfg(res.squad)
+    if (Array.isArray(res.skills)) setSkillsList(res.skills)
+    if (res.settings_file) setSettingsFile(res.settings_file)
+  }
+
+  const saveUnifiedSettings = async (
+    patch: any,
+    opts?: { replaceAll?: boolean; resetKey?: string; squad?: any },
+  ) => {
+    const res = await fetch('/api/v1/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...(Object.keys(patch || {}).length ? { settings: patch } : {}),
+        ...(opts?.replaceAll ? { replace_all: true } : {}),
+        ...(opts?.resetKey ? { reset_key: opts.resetKey } : {}),
+        ...(opts?.squad ? { squad: opts.squad } : {}),
+      }),
+    }).then((r) => r.json())
+    applySettingsResponse(res)
+    if (res?.settings?.serial) {
+      fetch('/api/v1/serial/ports').then((r) => r.json()).then((p) => {
+        if (p?.status) setSerialStatus(p.status)
+      }).catch(() => {})
+    }
+    return res
+  }
+
+  const openSettings = (section: SettingsSectionId = 'ai_models', jsonMode = false) => {
+    setActivePatch(null)
+    setSettingsSection(section)
+    setSettingsJsonMode(jsonMode)
+    setTabs((prev) =>
+      prev.some((t) => t.path === SETTINGS_TAB_PATH)
+        ? prev
+        : [
+            ...prev,
+            {
+              path: SETTINGS_TAB_PATH,
+              name: '⚙ 设置',
+              encoding: 'json',
+              language: 'json',
+              content: '',
+              dirty: false,
+              symbols: [],
+            },
+          ],
+    )
+    setActivePath(SETTINGS_TAB_PATH)
+  }
+
+  const refreshEnv = async () => {
+    const env = await fetch('/api/v1/env?force=true').then((r) => r.json())
+    setEnvInfo(env)
+  }
+
   const refreshAll = async () => {
-    const [ws, env, tools, cfg] = await Promise.all([
+    const [ws, env, tools, cfg, unified] = await Promise.all([
       fetch('/api/v1/ide/workspace').then((r) => r.json()),
       fetch('/api/v1/env').then((r) => r.json()),
       fetch('/api/v1/ai/tools').then((r) => r.json()),
       fetch('/api/v1/squad/config').then((r) => r.json()),
+      fetch('/api/v1/settings').then((r) => r.json()).catch(() => null),
     ])
     setWorkspace(ws)
     setEnvInfo(env)
     setAiToolsData(tools)
     setSquadCfg(cfg)
+    if (unified?.ok) {
+      applySettingsResponse(unified)
+      if (unified.settings?.workbench?.defaultBottomTab) {
+        setBottomTab(unified.settings.workbench.defaultBottomTab)
+      }
+    }
     refreshFiles()
     // Open demo GBK main.c automatically on startup if present
     openFile('User/main.c')
@@ -122,7 +205,7 @@ export default function App() {
         if (msg.status) setSerialStatus(msg.status)
         const incoming: SerialSample[] = msg.data || msg.samples || []
         if (incoming.length) {
-          samplesBuf.current = [...samplesBuf.current, ...incoming].slice(-360)
+          samplesBuf.current = [...samplesBuf.current, ...incoming].slice(-scopeLimitRef.current)
           setSamples(samplesBuf.current)
         }
         if (msg.logs && msg.logs.length) {
@@ -162,6 +245,9 @@ export default function App() {
       } else if (mod && e.key.toLowerCase() === 'j') {
         e.preventDefault()
         setLayout((l) => ({ ...l, showBottom: !l.showBottom }))
+      } else if (mod && e.key === ',') {
+        e.preventDefault()
+        openSettings('ai_models', false)
       }
     }
     window.addEventListener('keydown', onKey)
@@ -232,6 +318,7 @@ export default function App() {
   }
 
   const activeTab = tabs.find((t) => t.path === activePath) || null
+  const isSettingsTabActive = !activePatch && activePath === SETTINGS_TAB_PATH
 
   const saveActive = async () => {
     if (!activeTab) return
@@ -386,6 +473,9 @@ export default function App() {
   }
 
   const handleAcceptAll = async () => {
+    if (appSettings?.workbench?.confirmAcceptAllPatches) {
+      if (!window.confirm(`确认一次性接受全部 ${pendingPatches.length} 个 AI 补丁并写入磁盘吗？`)) return
+    }
     const res = await fetch('/api/v1/ide/patches/accept_all', { method: 'POST' }).then((r) => r.json())
     setActivePatch(null)
     await refreshWorkspace()
@@ -432,6 +522,9 @@ export default function App() {
 
   const commands: QuickCommandItem[] = useMemo(
     () => [
+      { id: 'open_settings_ui', label: '首选项: 打开设置 (UI)', detail: '统一配置 IDE 与所有 AI / 多模型 / 技能参数', shortcut: 'Ctrl+,', action: () => openSettings('ai_models', false) },
+      { id: 'open_settings_json', label: '首选项: 打开设置 (JSON)', detail: '使用离线 Monaco 编辑 settings.json', action: () => openSettings('editor', true) },
+      { id: 'open_settings_ai', label: 'AI: 打开多模型中转站与五角色设置', detail: '测试连接、拉取模型列表与配置加密 API Key', action: () => openSettings('ai_models', false) },
       { id: 'req_wizard', label: '立项: 打开需求拆解与元器件选型工作台', detail: '真实立创 C 编号 BOM + 引脚预算 + board_pinmux.h', action: () => setWizardOpen(true) },
       { id: 'open_folder', label: '打开本地工程文件夹…', detail: '切换 Keil / CubeIDE / CMake 工程', action: handleOpenProject },
       { id: 'build', label: 'MCU: 运行编译语法检查', detail: '解析 GCC 错误并渲染波浪线', action: () => { handleBuild() } },
@@ -474,8 +567,13 @@ export default function App() {
     </button>
   )
 
+  const uiScale = appSettings?.workbench?.uiFontScale ?? 100
+
   return (
-    <div className="h-screen w-screen flex flex-col bg-[#181818] text-[#cccccc] overflow-hidden">
+    <div
+      className="h-screen w-screen flex flex-col bg-[#181818] text-[#cccccc] overflow-hidden"
+      style={uiScale !== 100 ? { fontSize: `${uiScale}%` } : undefined}
+    >
       {/* Title Bar with VS Code Command Center */}
       <div className="h-8 bg-[#1f1f23] border-b border-[#333337] flex items-center justify-between gap-2 px-3 text-xs shrink-0">
         <div className="flex items-center gap-2 font-semibold text-[#e6e6e6] shrink-0">
@@ -509,6 +607,13 @@ export default function App() {
 
         <div className="flex items-center gap-2 shrink-0">
           {toast && <span className="px-2 py-0.5 rounded bg-emerald-700/40 text-emerald-200 text-[11px] max-w-xs truncate">{toast}</span>}
+          <button
+            onClick={() => openSettings('ai_models', false)}
+            className="flex items-center gap-1 px-2 py-0.5 rounded bg-[#2d2d30] hover:bg-[#3c3c40] text-[#ddd] text-[11px]"
+            title="打开统一设置中心 (Ctrl+,)"
+          >
+            <Settings size={12} className="text-[#4fc1ff]" /> 设置
+          </button>
           {serialStatus?.emergency_stopped && (
             <button onClick={handleResetEstop} className="px-2 py-0.5 rounded bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-medium">
               解除急停
@@ -530,6 +635,17 @@ export default function App() {
           {actBtn('eda_spice', <Zap size={19} />, 'libngspice 仿真 & 嘉立创叠层 / EDA 审查')}
           {actBtn('mcp', <PlugZap size={19} />, 'AI 自动抓数接口 & MCP Server')}
           {actBtn('env', <Wrench size={19} />, '首启环境体检与依赖管家')}
+          <div className="mt-auto pb-1.5 flex flex-col items-center">
+            <button
+              onClick={() => openSettings('ai_models', false)}
+              title="管理: 统一设置 (IDE & AI) · Ctrl+,"
+              className={`w-11 h-11 flex items-center justify-center relative hover:text-white ${
+                isSettingsTabActive ? 'text-white border-l-2 border-[#007acc]' : 'text-[#858585]'
+              }`}
+            >
+              <Settings size={19} />
+            </button>
+          </div>
         </div>
 
         {/* Zone 2: Primary Left Sidebar */}
@@ -542,6 +658,7 @@ export default function App() {
                 symbols={activeTab?.symbols || []}
                 envInfo={envInfo}
                 aiToolsData={aiToolsData}
+                defaultTreeMode={appSettings?.workbench?.defaultTreeMode || 'keil'}
                 onOpenFile={openFile}
                 onJumpLine={(line) => setJumpLine({ line, nonce: Date.now() })}
                 onBuild={handleBuild}
@@ -614,24 +731,45 @@ export default function App() {
             ))}
           </div>
 
-          {/* Zone 3: Offline Monaco Editor / DiffEditor */}
+          {/* Zone 3: Offline Monaco Editor / DiffEditor / Unified Settings Editor */}
           <div className="flex-1 min-h-0 w-full overflow-hidden">
-            <MonacoEditorPane
-              tab={activeTab}
-              activePatch={activePatch}
-              jumpLine={jumpLine}
-              hardfaultLine={hardfaultLine}
-              diagnostics={workspace?.diagnostics || []}
-              onChange={(val) =>
-                setTabs((prev) => prev.map((t) => (t.path === activePath ? { ...t, content: val, dirty: true } : t)))
-              }
-              onSave={saveActive}
-              onRollback={handleRollbackSnapshot}
-              onAcceptPatch={handleAcceptPatch}
-              onRejectPatch={handleRejectPatch}
-              onCloseDiff={() => setActivePatch(null)}
-              onCursorMove={(line, col) => setCursor({ line, col })}
-            />
+            {isSettingsTabActive && appSettings && defaultSettings ? (
+              <SettingsEditorPane
+                settings={appSettings}
+                defaults={defaultSettings}
+                squadCfg={squadCfg}
+                skills={skillsList}
+                envInfo={envInfo}
+                aiToolsData={aiToolsData}
+                settingsFile={settingsFile}
+                initialSection={settingsSection}
+                initialJsonMode={settingsJsonMode}
+                onSaveSettings={saveUnifiedSettings}
+                onRefreshEnv={refreshEnv}
+                onSkillsUpdated={(next) => setSkillsList(next)}
+                onNotify={notify}
+              />
+            ) : (
+              <MonacoEditorPane
+                tab={activeTab}
+                activePatch={activePatch}
+                jumpLine={jumpLine}
+                hardfaultLine={hardfaultLine}
+                diagnostics={workspace?.diagnostics || []}
+                editorSettings={appSettings?.editor}
+                cursorLine={cursor.line}
+                onChange={(val) =>
+                  setTabs((prev) => prev.map((t) => (t.path === activePath ? { ...t, content: val, dirty: true } : t)))
+                }
+                onSave={saveActive}
+                onRollback={handleRollbackSnapshot}
+                onAcceptPatch={handleAcceptPatch}
+                onRejectPatch={handleRejectPatch}
+                onCloseDiff={() => setActivePatch(null)}
+                onCursorMove={(line, col) => setCursor({ line, col })}
+                onJumpLine={(line) => setJumpLine({ line, nonce: Date.now() })}
+              />
+            )}
           </div>
 
           {/* Zone 4: Bottom Panel (VOFA+ / Terminal / Serial / Problems) */}
@@ -728,14 +866,10 @@ export default function App() {
             <div style={{ width: layout.rightW }} className="shrink-0 min-h-0">
               <RightAgentCockpit
                 config={squadCfg}
-                activeFile={activeTab?.path}
-                activeCode={activeTab?.content}
+                activeFile={activeTab && activeTab.path !== SETTINGS_TAB_PATH ? activeTab.path : undefined}
+                activeCode={activeTab && activeTab.path !== SETTINGS_TAB_PATH ? activeTab.content : undefined}
                 serialStatus={serialStatus}
-                onSaveConfig={async (cfg) => {
-                  const saved = await fetch('/api/v1/squad/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cfg) }).then((r) => r.json())
-                  setSquadCfg(saved)
-                  notify('多模型与加密凭据配置已保存')
-                }}
+                onOpenSettings={(sec) => openSettings(sec || 'ai_models', false)}
                 onOpenPatch={(p) => setActivePatch(p)}
                 onToggleGuardrail={handleToggleGuardrail}
                 onResetEstop={handleResetEstop}
@@ -750,20 +884,33 @@ export default function App() {
         )}
       </div>
 
-      {/* VS Code Status Bar */}
+      {/* VS Code Status Bar (interactive quick-jump items) */}
       <div className="h-6 bg-[#007acc] text-white text-[11px] px-3 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-4">
-          <span>{workspace?.mcu_name || 'STM32F407VGTx'}</span>
-          <span>{serialStatus?.port || 'SIM-STM32-FOC'} @ {serialStatus?.baudrate || 921600}</span>
-          <span>MCP 接口: /mcp 在线</span>
+          <button onClick={() => openSettings('toolchains', false)} className="hover:underline" title="打开工具链与外部 EDA 设置">
+            {workspace?.mcu_name || 'STM32F407VGTx'}
+          </button>
+          <button onClick={() => openSettings('serial', false)} className="hover:underline" title="打开串口与 VOFA+ 示波器设置">
+            {serialStatus?.port || 'SIM-STM32-FOC'} @ {serialStatus?.baudrate || 921600}
+          </button>
+          <button onClick={() => openSettings('ai_skills_mcp', false)} className="hover:underline" title="打开 AI 技能、护栏与 MCP 设置">
+            MCP 接口: /mcp 在线
+          </button>
         </div>
         <div className="flex items-center gap-4">
+          <button onClick={() => openSettings('ai_models', false)} className="hover:underline" title="打开 AI 战队与多模型设置">
+            {squadCfg?.api_key_configured ? 'AI: 已配加密密钥' : 'AI: 零Key本地模式'}
+          </button>
           <button onClick={() => setLayout((l) => ({ ...l, showBottom: !l.showBottom }))} className="hover:underline">
             {layout.showBottom ? '隐藏底栏' : '展开底栏'}
           </button>
           <span>行 {cursor.line}, 列 {cursor.col}</span>
-          <span className="uppercase font-semibold">{activeTab?.encoding || 'UTF-8'}</span>
-          <span>{envInfo?.ngspice?.ok ? 'ngspice-47 ✓' : 'ngspice 缺失'}</span>
+          <button onClick={() => openSettings('editor', false)} className="uppercase font-semibold hover:underline" title="打开文本编辑器与编码设置">
+            {activeTab && activeTab.path !== SETTINGS_TAB_PATH ? activeTab.encoding : 'UTF-8'}
+          </button>
+          <button onClick={() => openSettings('toolchains', false)} className="hover:underline">
+            {envInfo?.ngspice?.ok ? 'ngspice-47 ✓' : 'ngspice 缺失'}
+          </button>
         </div>
       </div>
 
