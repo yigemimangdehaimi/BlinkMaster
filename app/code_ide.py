@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import difflib
+import json
 import re
+import subprocess
 import time
 import uuid
 import xml.etree.ElementTree as ET
@@ -13,7 +15,9 @@ from typing import Any
 from charset_normalizer import from_bytes
 from tree_sitter import Language, Parser
 
-from app.paths import DEMO_PROJECT_DIR, SNAPSHOTS_DIR
+from app.paths import CONFIG_DIR, DEMO_PROJECT_DIR, SNAPSHOTS_DIR
+
+IDE_STATE_FILE = CONFIG_DIR / "ide_workspaces.json"
 
 try:
     import tree_sitter_c
@@ -171,6 +175,121 @@ class CodeIdeEngine:
         self.diagnostics: list[dict[str, Any]] = []
         self.hardfault_marker: dict[str, Any] | None = None
         self._patches: dict[str, StagedPatch] = {}
+        self.recent_workspaces: list[str] = self._load_recent_workspaces()
+
+    def _load_recent_workspaces(self) -> list[str]:
+        items: list[str] = []
+        if IDE_STATE_FILE.exists():
+            try:
+                loaded = json.loads(IDE_STATE_FILE.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict) and isinstance(loaded.get("recent"), list):
+                    items.extend(str(p) for p in loaded["recent"] if p)
+            except Exception:
+                pass
+        demo_s = str(DEMO_PROJECT_DIR.resolve())
+        if demo_s not in items:
+            items.append(demo_s)
+        # Gracefully scan STM32CubeIDE workspace siblings if accessible
+        st_ws = Path(r"D:\STM32IDE_workspace")
+        try:
+            if st_ws.exists() and st_ws.is_dir():
+                for child in sorted(st_ws.iterdir()):
+                    if child.is_dir() and not child.name.startswith("."):
+                        cs = str(child.resolve())
+                        if cs not in items:
+                            items.append(cs)
+        except Exception:
+            pass
+        return items[:12]
+
+    def _record_recent_workspace(self, root: Path) -> None:
+        rs = str(root.resolve())
+        self.recent_workspaces = [rs] + [p for p in self.recent_workspaces if p.lower() != rs.lower()]
+        self.recent_workspaces = self.recent_workspaces[:12]
+        try:
+            IDE_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+            IDE_STATE_FILE.write_text(
+                json.dumps({"recent": self.recent_workspaces}, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        except Exception:
+            pass
+
+    def discover_workspaces(self) -> dict[str, Any]:
+        return {
+            "current": str(self.workspace_root),
+            "demo": str(DEMO_PROJECT_DIR.resolve()),
+            "recent": self.recent_workspaces,
+        }
+
+    def list_all_files(self, max_files: int = 1000) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for fp in sorted(self.workspace_root.rglob("*"), key=lambda p: str(p).lower()):
+            if not fp.is_file() or any(part in SKIP_DIRS for part in fp.parts):
+                continue
+            try:
+                rel = str(fp.relative_to(self.workspace_root)).replace("\\", "/")
+                sz = fp.stat().st_size
+            except Exception:
+                continue
+            out.append({
+                "path": rel,
+                "name": fp.name,
+                "ext": fp.suffix.lower(),
+                "size": sz,
+            })
+            if len(out) >= max_files:
+                break
+        return out
+
+    def run_terminal_command(self, cmd: str, timeout_s: int = 25) -> dict[str, Any]:
+        clean = (cmd or "").strip()
+        if not clean:
+            return {
+                "ok": True,
+                "returncode": 0,
+                "cwd": str(self.workspace_root),
+                "output": "",
+                "duration_ms": 0.0,
+            }
+        t0 = time.perf_counter()
+        try:
+            proc = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", clean],
+                cwd=str(self.workspace_root),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                errors="replace",
+                timeout=timeout_s,
+            )
+            dur = round((time.perf_counter() - t0) * 1000.0, 1)
+            return {
+                "ok": proc.returncode == 0,
+                "returncode": proc.returncode,
+                "cwd": str(self.workspace_root),
+                "output": (proc.stdout or "")[-12000:],
+                "duration_ms": dur,
+            }
+        except subprocess.TimeoutExpired:
+            dur = round((time.perf_counter() - t0) * 1000.0, 1)
+            return {
+                "ok": False,
+                "returncode": -1,
+                "cwd": str(self.workspace_root),
+                "output": f"[TIMEOUT] 命令超过 {timeout_s}s 已自动中止",
+                "duration_ms": dur,
+            }
+        except Exception as exc:
+            dur = round((time.perf_counter() - t0) * 1000.0, 1)
+            return {
+                "ok": False,
+                "returncode": -1,
+                "cwd": str(self.workspace_root),
+                "output": f"[ERROR] {exc}",
+                "duration_ms": dur,
+            }
 
     def _safe_resolve(self, path_str: str) -> Path:
         p = Path(path_str)
@@ -267,6 +386,7 @@ class CodeIdeEngine:
             if not p.exists():
                 raise FileNotFoundError(f"Workspace path not found: {path_str}")
             self.workspace_root = p if p.is_dir() else p.parent
+        self._record_recent_workspace(self.workspace_root)
 
         uv_files = list(self.workspace_root.glob("*.uvprojx")) or list(self.workspace_root.rglob("*.uvprojx"))
         if uv_files:
@@ -368,22 +488,29 @@ class CodeIdeEngine:
         return hits
 
     def stage_patch(self, rel_path: str, proposed_content: str, title: str, summary: str) -> dict[str, Any]:
-        info = self.read_file(rel_path)
-        orig = info["content"]
+        abs_p = self._safe_resolve(rel_path)
+        norm_rel = str(abs_p.relative_to(self.workspace_root)).replace("\\", "/")
+        if abs_p.exists() and abs_p.is_file():
+            info = self.read_file(norm_rel)
+            orig = info["content"]
+            enc = info["encoding"]
+        else:
+            orig = ""
+            enc = "utf-8"
         diff_lines = difflib.unified_diff(
             orig.splitlines(keepends=True),
             proposed_content.splitlines(keepends=True),
-            fromfile=f"a/{info['path']}",
-            tofile=f"b/{info['path']}",
+            fromfile=f"a/{norm_rel}",
+            tofile=f"b/{norm_rel}",
         )
         pid = uuid.uuid4().hex[:8]
         patch = StagedPatch(
             patch_id=pid,
-            rel_path=info["path"],
-            abs_path=str(self._safe_resolve(info["path"])),
+            rel_path=norm_rel,
+            abs_path=str(abs_p),
             title=title,
             summary=summary,
-            encoding=info["encoding"],
+            encoding=enc,
             original_content=orig,
             proposed_content=proposed_content,
             unified_diff="".join(diff_lines),
@@ -408,6 +535,21 @@ class CodeIdeEngine:
             raise KeyError(f"Patch not found: {patch_id}")
         patch.status = "rejected"
         return {"ok": True, "patch_id": patch_id}
+
+    def accept_all_patches(self) -> dict[str, Any]:
+        accepted: list[dict[str, Any]] = []
+        for p in list(self._patches.values()):
+            if p.status == "pending":
+                accepted.append(self.accept_patch(p.patch_id))
+        return {"ok": True, "count": len(accepted), "accepted": accepted}
+
+    def reject_all_patches(self) -> dict[str, Any]:
+        rejected: list[str] = []
+        for p in list(self._patches.values()):
+            if p.status == "pending":
+                p.status = "rejected"
+                rejected.append(p.patch_id)
+        return {"ok": True, "count": len(rejected), "rejected": rejected}
 
     def list_snapshots(self, rel_path: str | None = None) -> list[dict[str, Any]]:
         if not SNAPSHOTS_DIR.exists():

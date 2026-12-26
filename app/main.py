@@ -309,6 +309,26 @@ def run_self_test() -> int:
             }
             if not sse_ok:
                 failed.append("m2_openai_sse_tool_calling_loop")
+
+            # Check 8: M2.5 VS Code workbench APIs (QuickInput files, integrated terminal, batch Working Set)
+            files_res = client.get(f"{base}/api/v1/ide/files").json()
+            term_res = client.post(f"{base}/api/v1/ide/terminal/exec", json={"cmd": "Write-Output BM_M25_TERM_OK"}).json()
+            rej_res = client.post(f"{base}/api/v1/ide/patches/reject_all").json()
+            m25_ok = bool(
+                files_res.get("ok")
+                and len(files_res.get("files", [])) >= 5
+                and term_res.get("ok")
+                and "BM_M25_TERM_OK" in term_res.get("output", "")
+                and rej_res.get("ok")
+            )
+            report["checks"]["m25_vscode_workbench_apis"] = {
+                "ok": m25_ok,
+                "indexed_files": len(files_res.get("files", [])),
+                "terminal_ok": term_res.get("ok"),
+                "reject_all_ok": rej_res.get("ok"),
+            }
+            if not m25_ok:
+                failed.append("m25_vscode_workbench_apis")
         finally:
             if mock_srv is not None:
                 mock_srv.shutdown()

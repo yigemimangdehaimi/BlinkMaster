@@ -18,6 +18,7 @@ interface Props {
   activePatch: StagedPatch | null
   jumpLine: { line: number; nonce: number } | null
   hardfaultLine: number | null
+  diagnostics?: any[]
   onChange: (content: string) => void
   onSave: () => void
   onRollback?: () => void
@@ -27,11 +28,26 @@ interface Props {
   onCursorMove: (line: number, col: number) => void
 }
 
+function guessMonacoLang(filePath: string): string {
+  const low = filePath.toLowerCase()
+  if (low.endsWith('.json')) return 'json'
+  if (low.endsWith('.md')) return 'markdown'
+  if (low.endsWith('.py')) return 'python'
+  if (low.endsWith('.ts') || low.endsWith('.tsx')) return 'typescript'
+  if (low.endsWith('.js')) return 'javascript'
+  if (low.endsWith('.xml') || low.endsWith('.uvprojx')) return 'xml'
+  if (low.endsWith('.yaml') || low.endsWith('.yml')) return 'yaml'
+  if (low.endsWith('.ioc') || low.endsWith('.ini') || low.endsWith('.ld')) return 'ini'
+  if (low.endsWith('.cpp') || low.endsWith('.hpp') || low.endsWith('.cc')) return 'cpp'
+  return 'c'
+}
+
 export const MonacoEditorPane: React.FC<Props> = ({
   tab,
   activePatch,
   jumpLine,
   hardfaultLine,
+  diagnostics,
   onChange,
   onSave,
   onRollback,
@@ -127,6 +143,39 @@ export const MonacoEditorPane: React.FC<Props> = ({
     }
   }, [hardfaultLine, tab?.path, activePatch])
 
+  // Render GCC compile error/warning squiggly markers inside Monaco (VS Code Markers parity)
+  useEffect(() => {
+    if (activePatch || !editorRef.current || !tab) return
+    const model = editorRef.current.getModel()
+    if (!model) return
+    const normTab = tab.path.replace(/\\/g, '/').toLowerCase()
+    const markers: monaco.editor.IMarkerData[] = (diagnostics || [])
+      .filter((d) => {
+        const df = String(d.file || '').replace(/\\/g, '/').toLowerCase()
+        return df && (normTab.endsWith(df) || df.endsWith(normTab) || df.endsWith('/' + tab.name.toLowerCase()) || df === tab.name.toLowerCase())
+      })
+      .map((d) => {
+        const line = Math.max(1, Number(d.line) || 1)
+        const col = Math.max(1, Number(d.col) || 1)
+        const sev =
+          d.severity === 'error'
+            ? monaco.MarkerSeverity.Error
+            : d.severity === 'warning'
+            ? monaco.MarkerSeverity.Warning
+            : monaco.MarkerSeverity.Info
+        return {
+          startLineNumber: line,
+          startColumn: col,
+          endLineNumber: line,
+          endColumn: col + 24,
+          severity: sev,
+          message: String(d.message || 'Compiler diagnostic'),
+          source: 'gcc',
+        }
+      })
+    monaco.editor.setModelMarkers(model, 'gcc', markers)
+  }, [diagnostics, tab?.path, tab?.name, activePatch])
+
   // DiffEditor lifecycle (Cursor-style AI patch review!)
   useEffect(() => {
     if (!activePatch || !containerRef.current) return
@@ -147,8 +196,9 @@ export const MonacoEditorPane: React.FC<Props> = ({
       fontFamily: 'Consolas, "Cascadia Code", monospace',
       scrollBeyondLastLine: false,
     })
-    const orig = monaco.editor.createModel(activePatch.original_content, 'c')
-    const mod = monaco.editor.createModel(activePatch.proposed_content, 'c')
+    const lang = guessMonacoLang(activePatch.rel_path)
+    const orig = monaco.editor.createModel(activePatch.original_content, lang)
+    const mod = monaco.editor.createModel(activePatch.proposed_content, lang)
     diff.setModel({ original: orig, modified: mod })
     diffRef.current = diff
     return () => {

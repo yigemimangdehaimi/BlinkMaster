@@ -98,9 +98,56 @@ def create_app(core: BlinkMasterCore | None = None) -> tuple[FastAPI, BlinkMaste
     def search_code(q: str, regex: bool = False) -> dict[str, Any]:
         return {"ok": True, "hits": c.ide.search(q, is_regex=regex)}
 
+    @app.get("/api/v1/ide/files")
+    def list_files() -> dict[str, Any]:
+        return {"ok": True, "files": c.ide.list_all_files()}
+
+    @app.get("/api/v1/ide/workspaces")
+    def list_workspaces() -> dict[str, Any]:
+        return {"ok": True, **c.ide.discover_workspaces()}
+
+    @app.post("/api/v1/ide/open_folder")
+    async def open_folder(req: Request) -> dict[str, Any]:
+        body = await req.json() if (await req.body()) else {}
+        if body.get("path"):
+            try:
+                return {"ok": True, "workspace": c.ide.open_workspace(str(body["path"]))}
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+        if body.get("native_dialog"):
+            try:
+                import webview
+
+                wins = getattr(webview, "windows", None) or []
+                if wins:
+                    picked = wins[0].create_file_dialog(
+                        webview.FOLDER_DIALOG,
+                        directory=str(c.ide.workspace_root),
+                    )
+                    if picked and len(picked) > 0:
+                        return {"ok": True, "workspace": c.ide.open_workspace(str(picked[0]))}
+                    return {"ok": False, "cancelled": True}
+            except Exception:
+                pass
+            return {"ok": False, "needs_path_modal": True, **c.ide.discover_workspaces()}
+        return {"ok": False, "needs_path_modal": True, **c.ide.discover_workspaces()}
+
+    @app.post("/api/v1/ide/terminal/exec")
+    async def ide_terminal_exec(req: Request) -> dict[str, Any]:
+        body = await req.json()
+        return c.ide.run_terminal_command(str(body.get("cmd", "")))
+
     @app.get("/api/v1/ide/patches")
     def list_patches() -> dict[str, Any]:
         return {"ok": True, "patches": c.ide.list_patches()}
+
+    @app.post("/api/v1/ide/patches/accept_all")
+    def accept_all_patches() -> dict[str, Any]:
+        return c.ide.accept_all_patches()
+
+    @app.post("/api/v1/ide/patches/reject_all")
+    def reject_all_patches() -> dict[str, Any]:
+        return c.ide.reject_all_patches()
 
     @app.post("/api/v1/ide/patches/{patch_id}/accept")
     def accept_patch(patch_id: str) -> dict[str, Any]:
