@@ -8,10 +8,11 @@ from typing import Any
 
 from app.ai_bridge.analyzer import TelemetryAnalyzer
 from app.code_ide import CodeIdeEngine
+from app.eda_bridge import EdaBridgeManager
 from app.mcu_devops import McuDevOps
 from app.req_bom_advisor import RequirementBomAdvisor
 from app.serial_hub import SerialHub
-from app.sim_eda import audit_ioc_vs_netlist, calc_jlc_stackup_impedance, run_spice_transient
+from app.sim_eda import audit_ioc_vs_netlist, calc_jlc_stackup_impedance, run_spice_sweep, run_spice_transient
 
 
 def summarize_tool_output(name: str, res: dict[str, Any]) -> str:
@@ -57,6 +58,10 @@ def summarize_tool_output(name: str, res: dict[str, Any]) -> str:
         return f"Live Watch 采样 {res.get('samples_count', 0)} 帧 ({res.get('mode')})"
     if name == "mcu_inspect_svd":
         return f"{res.get('peripheral')}.{res.get('register')}={res.get('hex_value')} (置位: {','.join(res.get('active_fields', [])) or '无'})"
+    if name == "sim_run_spice_sweep":
+        return f"扫参 {len(res.get('runs', []))} 组，最优 {res.get('sweep_param')}={res.get('recommended_value')}"
+    if name == "eda_external_bridge":
+        return f"{res.get('mode', res.get('action', 'status'))} (live={res.get('live_connected', res.get('dispatched_live', False))})"
     return "执行完成"
 
 
@@ -68,12 +73,14 @@ class AIToolsRegistry:
         analyzer: TelemetryAnalyzer,
         mcu: McuDevOps,
         advisor: RequirementBomAdvisor | None = None,
+        eda_bridge: EdaBridgeManager | None = None,
     ) -> None:
         self.ide = ide
         self.serial_hub = serial_hub
         self.analyzer = analyzer
         self.mcu = mcu
         self.advisor = advisor or RequirementBomAdvisor()
+        self.eda_bridge = eda_bridge
         self.last_capture: dict[str, Any] | None = None
         self.last_sim_result: dict[str, Any] | None = None
         self.last_eda_audit: dict[str, Any] | None = None
@@ -248,6 +255,33 @@ class AIToolsRegistry:
                     },
                 },
             },
+            {
+                "name": "sim_run_spice_sweep",
+                "description": "批量调用 libngspice-0.dll 执行阻容/电感参数扫描（Sweep），自动选出超调与纹波最优值并输出暗黑多曲线对比图。",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "circuit": {"type": "string", "enum": ["rc_step", "buck_lc"], "default": "buck_lc"},
+                        "sweep_param": {"type": "string", "enum": ["r_ohm", "c_uf", "l_uh"], "default": "c_uf"},
+                        "values": {"type": "array", "items": {"type": "number"}},
+                        "r_ohm": {"type": "number", "default": 12.0},
+                        "c_uf": {"type": "number", "default": 4.7},
+                        "l_uh": {"type": "number", "default": 10.0},
+                    },
+                },
+            },
+            {
+                "name": "eda_external_bridge",
+                "description": "双向桥接外部嘉立创 EDA 专业版 (.eext WebSocket) 与 Altium Designer (X2.exe RunScript)，执行选型 BOM 推入、实时网表回传、DRC 或阻抗规则脚本同步。",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "target": {"type": "string", "enum": ["status", "jlceda", "altium"], "default": "status"},
+                        "action": {"type": "string", "enum": ["status", "push_bom", "get_netlist", "run_drc", "apply_stackup_rules", "highlight_nets"], "default": "push_bom"},
+                        "execute_live": {"type": "boolean", "default": False},
+                    },
+                },
+            },
         ]
 
     def call_tool(self, name: str, args: dict[str, Any] | None = None, source: str = "internal") -> dict[str, Any]:
@@ -402,5 +436,28 @@ class AIToolsRegistry:
                 register=params.get("register"),
                 hex_value=params.get("hex_value"),
             )
+
+        if name == "sim_run_spice_sweep":
+            res = run_spice_sweep(
+                circuit=str(params.get("circuit", "buck_lc")),
+                sweep_param=str(params.get("sweep_param", "c_uf")),
+                values=params.get("values"),
+                r_ohm=float(params.get("r_ohm", 12.0)),
+                c_uf=float(params.get("c_uf", 4.7)),
+                l_uh=float(params.get("l_uh", 10.0)),
+            )
+            self.last_sim_result = res
+            return res
+
+        if name == "eda_external_bridge":
+            if not self.eda_bridge:
+                return {"ok": False, "error": "EDA bridge manager 未初始化"}
+            tgt = str(params.get("target", "status")).lower()
+            act = str(params.get("action", "push_bom"))
+            if tgt == "jlceda":
+                return self.eda_bridge.call_jlceda(action=act, params=params.get("params"))
+            if tgt == "altium":
+                return self.eda_bridge.call_altium(action=act, params=params.get("params"), execute_live=bool(params.get("execute_live", False)))
+            return self.eda_bridge.status()
 
         return {"ok": False, "error": f"Unknown tool: {name}"}

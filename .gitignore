@@ -13,6 +13,7 @@ ui/dist/
 # PyInstaller build artifacts (keep releases on GitHub Releases)
 build/
 dist/
+!eda_plugins/jlceda_bridge/dist/
 .pyi_tmp/
 
 # Runtime user data, encrypted vaults & test artifacts

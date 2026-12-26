@@ -17,13 +17,14 @@ from app.ai_bridge.analyzer import TelemetryAnalyzer
 from app.ai_bridge.mcp_protocol import handle_mcp_jsonrpc
 from app.ai_bridge.tools_registry import AIToolsRegistry
 from app.code_ide import CodeIdeEngine
+from app.eda_bridge import EdaBridgeManager
 from app.env_manager import EnvironmentManager
 from app.mcu_devops import McuDevOps
 from app.orchestrator import SquadOrchestrator
 from app.paths import CAPTURES_DIR, DEMO_PROJECT_DIR, ENDPOINT_FILE, UI_DIST_DIR
 from app.req_bom_advisor import RequirementBomAdvisor
 from app.serial_hub import SerialHub, parse_c_struct_header
-from app.sim_eda import JLC_STACKUPS, audit_ioc_vs_netlist, calc_jlc_stackup_impedance, run_spice_transient
+from app.sim_eda import JLC_STACKUPS, audit_ioc_vs_netlist, calc_jlc_stackup_impedance, run_spice_sweep, run_spice_transient
 
 
 class BlinkMasterCore:
@@ -35,7 +36,8 @@ class BlinkMasterCore:
         self.analyzer = TelemetryAnalyzer()
         self.mcu = McuDevOps(self.env, self.serial_hub)
         self.advisor = RequirementBomAdvisor()
-        self.tools = AIToolsRegistry(self.ide, self.serial_hub, self.analyzer, self.mcu, self.advisor)
+        self.eda_bridge = EdaBridgeManager(self.env, self.ide, self.advisor)
+        self.tools = AIToolsRegistry(self.ide, self.serial_hub, self.analyzer, self.mcu, self.advisor, self.eda_bridge)
         self.squad = SquadOrchestrator(self.tools)
 
     def shutdown(self) -> None:
@@ -271,13 +273,13 @@ def create_app(core: BlinkMasterCore | None = None) -> tuple[FastAPI, BlinkMaste
     @app.post("/api/v1/ai/tools/call")
     async def call_ai_tool(req: Request) -> dict[str, Any]:
         body = await req.json()
-        return c.tools.call_tool(str(body.get("name", "")), body.get("arguments") or {}, source="rest")
+        return await asyncio.to_thread(c.tools.call_tool, str(body.get("name", "")), body.get("arguments") or {}, "rest")
 
-    # Standard MCP JSON-RPC 2.0 endpoint
+    # Standard MCP JSON-RPC 2.0 endpoint (offloaded to threadpool so WebSocket calls never block loop)
     @app.post("/mcp")
     async def mcp_endpoint(req: Request) -> JSONResponse:
         payload = await req.json()
-        res = handle_mcp_jsonrpc(payload, c.tools)
+        res = await asyncio.to_thread(handle_mcp_jsonrpc, payload, c.tools)
         return JSONResponse(res)
 
     # --- MCU Build / Flash / HardFault / Live Watch / SVD ---
@@ -317,12 +319,49 @@ def create_app(core: BlinkMasterCore | None = None) -> tuple[FastAPI, BlinkMaste
     @app.post("/api/v1/sim/spice")
     async def api_spice(req: Request) -> dict[str, Any]:
         b = await req.json()
-        return run_spice_transient(
+        return await asyncio.to_thread(
+            run_spice_transient,
             circuit=str(b.get("circuit", "rc_step")),
             r_ohm=float(b.get("r_ohm", 1000.0)),
             c_uf=float(b.get("c_uf", 1.0)),
             l_uh=float(b.get("l_uh", 10.0)),
         )
+
+    @app.post("/api/v1/sim/spice_sweep")
+    async def api_spice_sweep(req: Request) -> dict[str, Any]:
+        b = await req.json()
+        return await asyncio.to_thread(c.tools.call_tool, "sim_run_spice_sweep", b, "rest")
+
+    @app.get("/api/v1/eda/status")
+    def api_eda_status() -> dict[str, Any]:
+        return c.eda_bridge.status()
+
+    @app.get("/api/v1/eda/jlceda/eext")
+    def api_download_eext() -> FileResponse:
+        info = c.eda_bridge.package_jlceda_eext()
+        return FileResponse(info["path"], filename=info["filename"], media_type="application/octet-stream")
+
+    @app.post("/api/v1/eda/bridge")
+    async def api_eda_bridge(req: Request) -> dict[str, Any]:
+        b = await req.json()
+        return await asyncio.to_thread(c.tools.call_tool, "eda_external_bridge", b, "rest")
+
+    @app.websocket("/ws/eda/jlceda")
+    async def ws_eda_jlceda(ws: WebSocket) -> None:
+        await ws.accept()
+        loop = asyncio.get_running_loop()
+        c.eda_bridge.attach_jlceda_ws(ws, loop)
+        try:
+            while True:
+                msg = await ws.receive_json()
+                if isinstance(msg, dict):
+                    c.eda_bridge.on_jlceda_message(msg)
+        except WebSocketDisconnect:
+            pass
+        except Exception:
+            pass
+        finally:
+            c.eda_bridge.detach_jlceda_ws(ws)
 
     @app.post("/api/v1/sim/stackup")
     async def api_stackup(req: Request) -> dict[str, Any]:

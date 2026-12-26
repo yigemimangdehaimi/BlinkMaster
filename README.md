@@ -2,7 +2,7 @@
 
 > 面向嵌入式软硬件工程师的独立 Windows 桌面 AI IDE —— **VS Code 五区工作台 + Keil `.uvprojx`/`GBK` 双模代码编辑 + 全串口 `VOFA+` 示波器 + AI 自动抓数与 `SciPy` 量化分析接口（`MCP` / `OpenAPI`）+ `libngspice-0.dll` 与嘉立创叠层阻抗/网表审查**。
 >
-> **开源仓库**：[github.com/yigemimangdehaimi/BlinkMaster](https://github.com/yigemimangdehaimi/BlinkMaster) ｜ **许可协议**：[MIT License](./LICENSE) ｜ **当前状态**：`v1.3 · M1 + M2 + M2.5 + M3 Verified (9/9 Self-Tests Passing, 11 MCP Tools)`
+> **开源仓库**：[github.com/yigemimangdehaimi/BlinkMaster](https://github.com/yigemimangdehaimi/BlinkMaster) ｜ **许可协议**：[MIT License](./LICENSE) ｜ **当前状态**：`v1.5 · M1–M5 Verified (11/11 Frozen Self-Tests Passing, 15 MCP Tools)`
 
 ## 1. 迁移到新文件夹怎么打开？
 

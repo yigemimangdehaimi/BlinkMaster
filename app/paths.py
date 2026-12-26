@@ -62,6 +62,7 @@ DEMO_PROJECT_DIR = (
     else APP_ROOT / "demo_project" / "STM32F407_FOC_Demo"
 )
 ASSETS_DIR = BUNDLE_DIR / "assets" if (BUNDLE_DIR / "assets").exists() else APP_ROOT / "assets"
+EDA_PLUGINS_DIR = BUNDLE_DIR / "eda_plugins" if (BUNDLE_DIR / "eda_plugins").exists() else APP_ROOT / "eda_plugins"
 
 CONFIG_DIR = USER_DATA_DIR / "config"
 LOGS_DIR = USER_DATA_DIR / "logs"

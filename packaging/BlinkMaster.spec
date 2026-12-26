@@ -36,6 +36,7 @@ datas = [
     (str(ROOT / "skills"), "skills"),
     (str(ROOT / "demo_project"), "demo_project"),
     (str(ROOT / "assets"), "assets"),
+    (str(ROOT / "eda_plugins"), "eda_plugins"),
 ]
 
 # WebView2 Loader & WinForms DLLs
@@ -81,6 +82,7 @@ hiddenimports = (
         "app.sim_eda",
         "app.orchestrator",
         "app.req_bom_advisor",
+        "app.eda_bridge",
         "app.secret_store",
         "win32cred",
         "win32crypt",
@@ -106,6 +108,8 @@ hiddenimports = (
     + collect_submodules("tree_sitter_cpp")
     + collect_submodules("scipy.signal")
     + collect_submodules("scipy.fft")
+    + collect_submodules("websockets")
+    + collect_submodules("elftools")
 )
 
 a = Analysis(

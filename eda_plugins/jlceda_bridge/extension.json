@@ -1,0 +1,37 @@
+{
+  "name": "blinkmaster-jlceda-bridge",
+  "uuid": "8c64b0a2f4b149e08d3c9b7f4a2e1c09",
+  "displayName": "点灯大师 AI 软硬协同桥",
+  "description": "将嘉立创 EDA 专业版 (EasyEDA Pro) 实时桥接至点灯大师 (BlinkMaster) MCP 网关，供 AI 战队调用选型摆件、读取网表 BOM 与运行 DRC。",
+  "version": "1.0.0",
+  "publisher": "BlinkMaster",
+  "engines": {
+    "eda": "^2.2.0"
+  },
+  "license": "MIT",
+  "entry": "./dist/index.js",
+  "categories": "Automation",
+  "keywords": ["AI", "MCP", "BlinkMaster", "BOM", "DRC", "Netlist"],
+  "headerMenus": {
+    "sch": [
+      {
+        "id": "bm-sch-menu",
+        "title": "点灯大师",
+        "menuItems": [
+          { "id": "bm-connect", "title": "连接点灯大师 WebSocket 桥", "registerFn": "connectBridge" },
+          { "id": "bm-push-netlist", "title": "推送当前原理图网表至 AI", "registerFn": "pushNetlistAndBom" }
+        ]
+      }
+    ],
+    "pcb": [
+      {
+        "id": "bm-pcb-menu",
+        "title": "点灯大师",
+        "menuItems": [
+          { "id": "bm-pcb-connect", "title": "连接点灯大师 WebSocket 桥", "registerFn": "connectBridge" },
+          { "id": "bm-pcb-drc", "title": "运行 DRC 并发送报告给 AI", "registerFn": "runDrcToAi" }
+        ]
+      }
+    ]
+  }
+}

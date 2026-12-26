@@ -80,6 +80,9 @@ export const LeftSidebar: React.FC<Props> = ({
   const [svdHex, setSvdHex] = useState('0x0000200C')
   const [svdOut, setSvdOut] = useState<any>(null)
   const [spiceOut, setSpiceOut] = useState<any>(null)
+  const [sweepOut, setSweepOut] = useState<any>(null)
+  const [edaStatus, setEdaStatus] = useState<any>(null)
+  const [bridgeOut, setBridgeOut] = useState<any>(null)
   const [stackupOut, setStackupOut] = useState<any>(null)
   const [edaOut, setEdaOut] = useState<any>(null)
   const [circuit, setCircuit] = useState('rc_step')
@@ -338,11 +341,75 @@ export const LeftSidebar: React.FC<Props> = ({
               <label className="text-[10px] text-[#999]">C(μF)<input type="number" value={cUf} onChange={(e) => setCUf(Number(e.target.value))} className="w-full px-1 py-0.5 bg-[#252526] border border-[#3c3c3c] rounded text-[#eee]" /></label>
               <label className="text-[10px] text-[#999]">L(μH)<input type="number" value={lUh} onChange={(e) => setLUh(Number(e.target.value))} className="w-full px-1 py-0.5 bg-[#252526] border border-[#3c3c3c] rounded text-[#eee]" /></label>
             </div>
-            <button onClick={async () => setSpiceOut(await onRunSpice(circuit, rOhm, cUf, lUh))} className="w-full py-1 rounded bg-[#007acc] text-white font-medium">运行 SPICE 瞬态仿真</button>
+            <div className="grid grid-cols-2 gap-1">
+              <button onClick={async () => setSpiceOut(await onRunSpice(circuit, rOhm, cUf, lUh))} className="py-1 rounded bg-[#007acc] text-white font-medium">单次仿真</button>
+              <button
+                onClick={async () => {
+                  const res = await fetch('/api/v1/sim/spice_sweep', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ circuit, sweep_param: 'c_uf', r_ohm: rOhm, c_uf: cUf, l_uh: lUh }),
+                  }).then((r) => r.json())
+                  setSweepOut(res)
+                }}
+                className="py-1 rounded bg-emerald-700 hover:bg-emerald-600 text-white font-medium"
+              >
+                批量 Sweep
+              </button>
+            </div>
             {spiceOut?.metrics && (
               <div className="text-[10.5px] text-emerald-300 space-y-0.5 pt-1">
                 <div>引擎: {spiceOut.engine}</div>
                 <div>V(1τ): <b>{spiceOut.metrics.v_1tau} V</b>｜稳态: {spiceOut.metrics.v_final} V｜纹波: {spiceOut.metrics.v_ripple_p2p} V</div>
+              </div>
+            )}
+            {sweepOut?.runs && (
+              <div className="space-y-1 pt-1 border-t border-[#333337]">
+                <div className="text-[10px] text-[#ffd23f]">最优 {sweepOut.sweep_param}={sweepOut.recommended_value}（{sweepOut.recommended_reason}）</div>
+                {sweepOut.plot_url && <img src={sweepOut.plot_url} alt="SPICE Sweep" className="w-full rounded border border-[#333]" />}
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-1.5 bg-[#1e1e1e] p-2 rounded border border-[#333337]">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold text-[#4fc1ff]">外部 EDA 双向 AI 桥</span>
+              <button
+                onClick={async () => setEdaStatus(await fetch('/api/v1/eda/status').then((r) => r.json()))}
+                className="text-[10px] text-[#4fc1ff] hover:underline"
+              >
+                刷新状态
+              </button>
+            </div>
+            {edaStatus && (
+              <div className="text-[9.5px] space-y-0.5 text-[#ccc]">
+                <div className="flex justify-between"><span>嘉立创 EDA Pro WS</span><span className={edaStatus.jlceda?.ws_connected ? 'text-emerald-400' : 'text-amber-300'}>{edaStatus.jlceda?.ws_connected ? '● 在线' : '待导入 .eext'}</span></div>
+                <div className="flex justify-between"><span>Altium X2.exe</span><span className={edaStatus.altium?.x2_running ? 'text-emerald-400' : 'text-[#999]'}>{edaStatus.altium?.x2_running ? '● 运行中' : (edaStatus.altium?.installed ? '已安装未打开' : '未检出')}</span></div>
+              </div>
+            )}
+            <div className="grid grid-cols-1 gap-1">
+              <button
+                onClick={() => window.open('/api/v1/eda/jlceda/eext', '_blank')}
+                className="py-1 rounded bg-[#2d3b4e] hover:bg-[#3a4d66] text-[#9cdcfe] text-[10.5px]"
+              >
+                下载嘉立创 .eext 桥接插件
+              </button>
+              <button
+                onClick={async () => setBridgeOut(await fetch('/api/v1/eda/bridge', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target: 'jlceda', action: 'push_bom' }) }).then((r) => r.json()))}
+                className="py-1 rounded bg-[#007acc] hover:bg-[#1a8cd8] text-white text-[10.5px]"
+              >
+                推送选型 BOM 至嘉立创 EDA
+              </button>
+              <button
+                onClick={async () => setBridgeOut(await fetch('/api/v1/eda/bridge', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target: 'altium', action: 'apply_stackup_rules', execute_live: false }) }).then((r) => r.json()))}
+                className="py-1 rounded bg-[#333337] hover:bg-[#4a4a50] text-[#eee] text-[10.5px]"
+              >
+                生成 AD 阻抗与 BOM 脚本 (.pas)
+              </button>
+            </div>
+            {bridgeOut && (
+              <div className="text-[9.5px] p-1.5 rounded bg-[#141416] text-emerald-300 font-mono break-all">
+                {bridgeOut.mode} · {bridgeOut.script_path || bridgeOut.payload_path || JSON.stringify(bridgeOut.result || {})}
               </div>
             )}
           </div>

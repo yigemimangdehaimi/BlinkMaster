@@ -1,0 +1,11 @@
+[Design]
+Version=1.0
+HierarchyMode=0
+ChannelRoomNamingStyle=0
+OutputPath=
+
+[Document1]
+DocumentPath=BlinkMaster_AD_Bridge.pas
+AnnotationEnabled=1
+AnnotateStartValue=1
+DocumentUniqueId=BM_AD_BRIDGE_PAS_01

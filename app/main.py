@@ -159,7 +159,7 @@ def run_self_test() -> int:
         tcount = len(mcp_list.get("result", {}).get("tools", []))
         rcount = len(mcp_res.get("result", {}).get("resources", []))
         pcount = len(mcp_prm.get("result", {}).get("prompts", []))
-        mcp_ok = tcount >= 13 and rcount >= 2 and pcount >= 4 and not mcp_call.get("result", {}).get("isError", True)
+        mcp_ok = tcount >= 15 and rcount >= 2 and pcount >= 4 and not mcp_call.get("result", {}).get("isError", True)
         report["checks"]["mcp_server"] = {"ok": mcp_ok, "tool_count": tcount, "resource_count": rcount, "prompt_count": pcount}
         if not mcp_ok:
             failed.append("mcp_server")
@@ -421,6 +421,80 @@ def run_self_test() -> int:
             }
             if not m4_ok:
                 failed.append("m4_mcu_debug_livewatch_svd")
+
+            # Check 11: M5 External JLCEDA Pro (.eext WS) & Altium Bridge + libngspice Batch Sweep
+            import io as _io
+            import zipfile as _zipfile
+            from websockets.sync.client import connect as _ws_connect
+
+            sw_res = client.post(
+                f"{base}/api/v1/sim/spice_sweep",
+                json={"circuit": "rc_step", "sweep_param": "c_uf", "values": [0.5, 1.0, 2.0]},
+            ).json()
+            eext_resp = client.get(f"{base}/api/v1/eda/jlceda/eext")
+            eext_entries: list[str] = []
+            if eext_resp.status_code == 200:
+                with _zipfile.ZipFile(_io.BytesIO(eext_resp.content), "r") as zf:
+                    eext_entries = zf.namelist()
+
+            # Simulate real JLCEDA Pro .eext WebSocket client replying to push_bom RPC
+            ws_err: list[str] = []
+
+            def _mock_jlceda_client() -> None:
+                try:
+                    with _ws_connect(f"ws://127.0.0.1:{port}/ws/eda/jlceda", proxy=None, open_timeout=5) as ws_cli:
+                        ws_cli.send(json.dumps({"type": "hello", "client": "jlceda_selftest"}))
+                        raw_req = ws_cli.recv(timeout=6)
+                        req_obj = json.loads(raw_req)
+                        ws_cli.send(json.dumps({
+                            "jsonrpc": "2.0",
+                            "id": req_obj.get("id"),
+                            "result": {"placed_count": 6, "sheet": "SCH_1"},
+                        }))
+                        time.sleep(0.15)
+                except Exception as exc:
+                    ws_err.append(repr(exc))
+
+            ws_t = threading.Thread(target=_mock_jlceda_client, daemon=True)
+            ws_t.start()
+            time.sleep(0.25)
+            jlc_live = client.post(
+                f"{base}/api/v1/eda/bridge",
+                json={"target": "jlceda", "action": "push_bom"},
+            ).json()
+            ws_t.join(timeout=3.0)
+
+            ad_res = client.post(
+                f"{base}/api/v1/eda/bridge",
+                json={"target": "altium", "action": "apply_stackup_rules", "execute_live": False},
+            ).json()
+
+            m5_ok = bool(
+                sw_res.get("ok")
+                and len(sw_res.get("runs") or []) == 3
+                and sw_res.get("recommended_value") is not None
+                and bool(sw_res.get("plot_path"))
+                and Path(sw_res["plot_path"]).exists()
+                and "extension.json" in eext_entries
+                and "dist/index.js" in eext_entries
+                and jlc_live.get("ok")
+                and jlc_live.get("live_connected") is True
+                and (jlc_live.get("result") or {}).get("placed_count") == 6
+                and ad_res.get("ok")
+                and Path(ad_res.get("script_path", "")).exists()
+                and Path(ad_res.get("cmd_file", "")).exists()
+            )
+            report["checks"]["m5_external_eda_bridges_and_spice_sweep"] = {
+                "ok": m5_ok,
+                "sweep_runs": len(sw_res.get("runs") or []),
+                "recommended_value": sw_res.get("recommended_value"),
+                "eext_files": eext_entries,
+                "jlceda_ws_live_ok": bool(jlc_live.get("live_connected") and (jlc_live.get("result") or {}).get("placed_count") == 6),
+                "jlceda_ws_err": ws_err,
+                "altium_script_exists": bool(ad_res.get("script_path") and Path(ad_res["script_path"]).exists()),
+            }
+            if not m5_ok:
+                failed.append("m5_external_eda_bridges_and_spice_sweep")
         finally:
             if mock_srv is not None:
                 mock_srv.shutdown()

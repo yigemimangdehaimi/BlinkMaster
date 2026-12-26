@@ -10,7 +10,7 @@ from typing import Any
 
 import numpy as np
 
-from app.paths import find_ngspice_bin_dir
+from app.paths import CAPTURES_DIR, find_ngspice_bin_dir
 
 _NGSPICE_LOCK = threading.Lock()
 
@@ -166,6 +166,96 @@ def run_spice_transient(circuit: str = "rc_step", r_ohm: float = 1000.0, c_uf: f
             if dll_dir_handle:
                 dll_dir_handle.close()
             os.environ["PATH"] = old_path
+
+
+def run_spice_sweep(
+    circuit: str = "buck_lc",
+    sweep_param: str = "c_uf",
+    values: list[float] | None = None,
+    r_ohm: float = 12.0,
+    c_uf: float = 4.7,
+    l_uh: float = 10.0,
+    render_plot: bool = True,
+) -> dict[str, Any]:
+    """Execute batch libngspice-0.dll parameter sweep and render dark overlay comparison PNG."""
+    import time as _time
+    import uuid as _uuid
+
+    if not values:
+        sweep_vals = [1.0, 4.7, 10.0, 22.0] if circuit == "buck_lc" else [0.22, 0.47, 1.0, 2.2]
+    else:
+        sweep_vals = [float(v) for v in values[:8]]
+
+    runs: list[dict[str, Any]] = []
+    curves: list[tuple[str, list[float], list[float]]] = []
+    for val in sweep_vals:
+        kw = {"circuit": circuit, "r_ohm": r_ohm, "c_uf": c_uf, "l_uh": l_uh}
+        if sweep_param in ("r_ohm", "c_uf", "l_uh"):
+            kw[sweep_param] = val
+        res = run_spice_transient(**kw)
+        if not res.get("ok"):
+            return res
+        m = res["metrics"]
+        v_final = float(m["v_final"])
+        v_peak = float(m["v_peak"])
+        v_ripple = float(m["v_ripple_p2p"])
+        ov_pct = max(0.0, ((v_peak - v_final) / max(0.05, abs(v_final))) * 100.0) if abs(v_final) > 0.05 else 0.0
+        score = ov_pct + 25.0 * v_ripple
+        runs.append({
+            "param": sweep_param,
+            "value": val,
+            "v_peak": round(v_peak, 4),
+            "v_final": round(v_final, 4),
+            "v_ripple_p2p": round(v_ripple, 4),
+            "overshoot_pct": round(ov_pct, 2),
+            "score": round(score, 3),
+        })
+        wf = res.get("waveform") or {}
+        curves.append((f"{sweep_param}={val}", wf.get("time_ms", []), wf.get("voltage_v", [])))
+
+    best = min(runs, key=lambda r: r["score"]) if runs else None
+    plot_path_str = None
+    plot_url = None
+    if render_plot and curves:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+
+        CAPTURES_DIR.mkdir(parents=True, exist_ok=True)
+        fname = f"sweep_{int(_time.time())}_{_uuid.uuid4().hex[:6]}.png"
+        out_p = CAPTURES_DIR / fname
+        palette = ["#4fc1ff", "#ffd23f", "#3fb950", "#c084fc", "#ff6b6b", "#f0a500", "#38bdf8", "#a3e635"]
+
+        fig, ax = plt.subplots(figsize=(7.6, 3.8), dpi=125)
+        fig.patch.set_facecolor("#1e1e1e")
+        ax.set_facecolor("#181818")
+        ax.tick_params(colors="#cccccc", labelsize=8)
+        for sp in ax.spines.values():
+            sp.set_color("#3c3c3c")
+        ax.grid(True, color="#2d2d30", linestyle="--", linewidth=0.6)
+        for idx, (label, ts, vs) in enumerate(curves):
+            ax.plot(ts, vs, color=palette[idx % len(palette)], linewidth=1.6, label=label)
+        ax.set_title(f"libngspice Sweep ({circuit} | best {sweep_param}={best['value'] if best else '-'})", color="#e6e6e6", fontsize=10)
+        ax.set_xlabel("Time (ms)", color="#aaaaaa", fontsize=8)
+        ax.set_ylabel("V(out) (V)", color="#aaaaaa", fontsize=8)
+        ax.legend(facecolor="#252526", edgecolor="#3c3c3c", labelcolor="#e6e6e6", fontsize=8)
+        fig.tight_layout(pad=1.0)
+        fig.savefig(out_p, facecolor=fig.get_facecolor())
+        plt.close(fig)
+        plot_path_str = str(out_p)
+        plot_url = f"/captures/{fname}"
+
+    return {
+        "ok": True,
+        "engine": "libngspice-0.dll (batch sweep)",
+        "circuit": circuit,
+        "sweep_param": sweep_param,
+        "runs": runs,
+        "recommended_value": best["value"] if best else None,
+        "recommended_reason": f"综合超调 {best['overshoot_pct']}% 与纹波 {best['v_ripple_p2p']}V 最优" if best else "",
+        "plot_path": plot_path_str,
+        "plot_url": plot_url,
+    }
 
 
 def calc_jlc_stackup_impedance(stackup_id: str = "JLC04161H-7628", width_mm: float = 0.35, gap_mm: float = 0.20, current_a: float = 1.0) -> dict[str, Any]:
