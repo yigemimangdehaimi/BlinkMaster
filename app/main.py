@@ -159,7 +159,7 @@ def run_self_test() -> int:
         tcount = len(mcp_list.get("result", {}).get("tools", []))
         rcount = len(mcp_res.get("result", {}).get("resources", []))
         pcount = len(mcp_prm.get("result", {}).get("prompts", []))
-        mcp_ok = tcount >= 11 and rcount >= 2 and pcount >= 4 and not mcp_call.get("result", {}).get("isError", True)
+        mcp_ok = tcount >= 13 and rcount >= 2 and pcount >= 4 and not mcp_call.get("result", {}).get("isError", True)
         report["checks"]["mcp_server"] = {"ok": mcp_ok, "tool_count": tcount, "resource_count": rcount, "prompt_count": pcount}
         if not mcp_ok:
             failed.append("mcp_server")
@@ -383,6 +383,44 @@ def run_self_test() -> int:
                 if not hw_existed and hw_dir.exists() and not any(hw_dir.iterdir()):
                     hw_dir.rmdir()
                 core.advisor.active_spec = None
+
+            # Check 10: M4 Run & Debug (pyelftools ELF fixture, flash progress, Live Watch read/write & CMSIS-SVD)
+            from app.mcu_devops import McuDevOps
+            elf_parsed = McuDevOps.parse_elf_symbols(McuDevOps.build_minimal_arm_elf_fixture())
+            sym_names = [s["name"] for s in elf_parsed.get("symbols", [])]
+            fl = client.post(f"{base}/api/v1/mcu/flash").json()
+            lw_samp = client.post(f"{base}/api/v1/mcu/live_watch", json={"action": "sample", "samples_count": 3, "interval_ms": 10}).json()
+            orig_kp = float((lw_samp.get("latest") or {}).get("g_speed_pid.kp", 2.2))
+            lw_wr_ok = False
+            try:
+                lw_wr = client.post(f"{base}/api/v1/mcu/live_watch", json={"action": "write", "var_name": "g_speed_pid.kp", "value": 1.85}).json()
+                lw_wr_ok = bool(lw_wr.get("ok") and abs(float((lw_wr.get("latest") or {}).get("g_speed_pid.kp", 0)) - 1.85) < 0.01)
+            finally:
+                client.post(f"{base}/api/v1/mcu/live_watch", json={"action": "write", "var_name": "g_speed_pid.kp", "value": orig_kp})
+            svd_res = client.post(f"{base}/api/v1/mcu/svd", json={"peripheral": "USART1", "register": "CR1", "hex_value": "0x0000200C"}).json()
+            active_f = set(svd_res.get("active_fields") or [])
+            m4_ok = bool(
+                elf_parsed.get("ok")
+                and "g_speed_pid" in sym_names
+                and "PID_Update" in sym_names
+                and fl.get("ok")
+                and len(fl.get("steps") or []) >= 4
+                and (fl.get("lock_info") or {}).get("released") is True
+                and lw_samp.get("ok")
+                and lw_wr_ok
+                and svd_res.get("ok")
+                and {"UE", "TE", "RE"}.issubset(active_f)
+            )
+            report["checks"]["m4_mcu_debug_livewatch_svd"] = {
+                "ok": m4_ok,
+                "elf_symbols": sym_names,
+                "flash_steps": len(fl.get("steps") or []),
+                "flash_mode": fl.get("mode"),
+                "live_watch_write_ok": lw_wr_ok,
+                "svd_active_fields": sorted(active_f),
+            }
+            if not m4_ok:
+                failed.append("m4_mcu_debug_livewatch_svd")
         finally:
             if mock_srv is not None:
                 mock_srv.shutdown()

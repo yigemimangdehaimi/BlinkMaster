@@ -280,14 +280,28 @@ def create_app(core: BlinkMasterCore | None = None) -> tuple[FastAPI, BlinkMaste
         res = handle_mcp_jsonrpc(payload, c.tools)
         return JSONResponse(res)
 
-    # --- MCU Build / Flash / HardFault ---
+    # --- MCU Build / Flash / HardFault / Live Watch / SVD ---
+    @app.get("/api/v1/mcu/probes")
+    def mcu_probes() -> dict[str, Any]:
+        return c.mcu.list_debug_probes()
+
     @app.post("/api/v1/mcu/build")
     def mcu_build() -> dict[str, Any]:
         return c.tools.call_tool("mcu_build_or_decode_fault", {"action": "build"})
 
     @app.post("/api/v1/mcu/flash")
     def mcu_flash() -> dict[str, Any]:
-        return c.mcu.simulate_flash_with_lock(c.ide.get_snapshot()["mcu_name"])
+        return c.mcu.flash_firmware(c.ide.get_snapshot()["mcu_name"])
+
+    @app.post("/api/v1/mcu/live_watch")
+    async def mcu_live_watch(req: Request) -> dict[str, Any]:
+        body = await req.json() if (await req.body()) else {}
+        return c.tools.call_tool("mcu_live_watch", body, source="rest")
+
+    @app.post("/api/v1/mcu/svd")
+    async def mcu_svd(req: Request) -> dict[str, Any]:
+        body = await req.json() if (await req.body()) else {}
+        return c.tools.call_tool("mcu_inspect_svd", body, source="rest")
 
     @app.post("/api/v1/mcu/decode_fault")
     async def mcu_decode_fault(req: Request) -> dict[str, Any]:

@@ -49,6 +49,14 @@ def summarize_tool_output(name: str, res: dict[str, Any]) -> str:
         return f"生成 {sm.get('total_unique_parts', 0)} 类选型 (基础库 {sm.get('basic_lib_ratio_pct', 0)}%, ¥{sm.get('estimated_bom_cny', 0)})"
     if name == "arch_commit_hardware_spec":
         return f"已导出 {res.get('bom_path')} 并提交 board_pinmux.h 补丁"
+    if name == "mcu_live_watch":
+        if "written_value" in res:
+            return f"已在线写入 {res.get('var_name')} = {res.get('written_value')}"
+        if "elf_variables" in res:
+            return f"可用变量 {len(res.get('sim_variables', []))} (虚拟) / {len(res.get('elf_variables', []))} (ELF)"
+        return f"Live Watch 采样 {res.get('samples_count', 0)} 帧 ({res.get('mode')})"
+    if name == "mcu_inspect_svd":
+        return f"{res.get('peripheral')}.{res.get('register')}={res.get('hex_value')} (置位: {','.join(res.get('active_fields', [])) or '无'})"
     return "执行完成"
 
 
@@ -213,6 +221,33 @@ class AIToolsRegistry:
                     },
                 },
             },
+            {
+                "name": "mcu_live_watch",
+                "description": "无停机 Live Watch 内存变量监控与在线调参（基于 pyOCD CoreSight AHB-AP，无探针时回退 SIM-STM32-FOC 虚拟目标）。",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "action": {"type": "string", "enum": ["list_symbols", "sample", "write"], "default": "sample"},
+                        "variables": {"type": "array", "items": {"type": "string"}},
+                        "var_name": {"type": "string"},
+                        "value": {"type": "number"},
+                        "samples_count": {"type": "integer", "default": 8},
+                        "interval_ms": {"type": "integer", "default": 25},
+                    },
+                },
+            },
+            {
+                "name": "mcu_inspect_svd",
+                "description": "使用 CMSIS-SVD 将 MCU 外设寄存器十六进制值解码为可读的中文位域清单（支持 SCB/TIM1/USART1/ADC1/CAN1/I2C1 及本地 STM32F407.svd）。",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "peripheral": {"type": "string", "default": "SCB"},
+                        "register": {"type": "string"},
+                        "hex_value": {"type": "string", "default": "0x00008200"},
+                    },
+                },
+            },
         ]
 
     def call_tool(self, name: str, args: dict[str, Any] | None = None, source: str = "internal") -> dict[str, Any]:
@@ -350,5 +385,22 @@ class AIToolsRegistry:
             if not isinstance(spec, dict) or not spec.get("bom_slots"):
                 spec = self.advisor.active_spec or self.advisor.decompose_requirement(str(params.get("requirement", "")))
             return self.advisor.commit_hardware_spec(self.ide, spec, params.get("selected_overrides"))
+
+        if name == "mcu_live_watch":
+            return self.mcu.live_watch(
+                action=str(params.get("action", "sample")),
+                variables=params.get("variables"),
+                var_name=params.get("var_name"),
+                value=params.get("value"),
+                samples_count=int(params.get("samples_count", 8)),
+                interval_ms=int(params.get("interval_ms", 25)),
+            )
+
+        if name == "mcu_inspect_svd":
+            return self.mcu.inspect_svd(
+                peripheral=str(params.get("peripheral", "SCB")),
+                register=params.get("register"),
+                hex_value=params.get("hex_value"),
+            )
 
         return {"ok": False, "error": f"Unknown tool: {name}"}
