@@ -80,6 +80,7 @@ hiddenimports = (
         "app.mcu_devops",
         "app.sim_eda",
         "app.orchestrator",
+        "app.req_bom_advisor",
         "app.secret_store",
         "win32cred",
         "win32crypt",

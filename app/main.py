@@ -159,7 +159,7 @@ def run_self_test() -> int:
         tcount = len(mcp_list.get("result", {}).get("tools", []))
         rcount = len(mcp_res.get("result", {}).get("resources", []))
         pcount = len(mcp_prm.get("result", {}).get("prompts", []))
-        mcp_ok = tcount >= 9 and rcount >= 2 and pcount >= 4 and not mcp_call.get("result", {}).get("isError", True)
+        mcp_ok = tcount >= 11 and rcount >= 2 and pcount >= 4 and not mcp_call.get("result", {}).get("isError", True)
         report["checks"]["mcp_server"] = {"ok": mcp_ok, "tool_count": tcount, "resource_count": rcount, "prompt_count": pcount}
         if not mcp_ok:
             failed.append("mcp_server")
@@ -329,6 +329,60 @@ def run_self_test() -> int:
             }
             if not m25_ok:
                 failed.append("m25_vscode_workbench_apis")
+
+            # Check 9: M3 Requirement Decomposition & Verified LCSC BOM Wizard (with clean teardown!)
+            ws_root = Path(core.ide.workspace_root)
+            hw_dir = ws_root / "Hardware"
+            hw_existed = hw_dir.exists()
+            bom_csv = hw_dir / "BOM_JLCPCB_SMT.csv"
+            spec_json = hw_dir / "hardware_spec.json"
+            staged_pid = None
+            try:
+                dec = client.post(
+                    f"{base}/api/v1/arch/decompose",
+                    json={"requirement": "设计一块 24V 15A 带 CAN 与 Type-C 的无刷电机 FOC 驱动板"},
+                ).json()
+                import re as _re
+                slots = dec.get("bom_slots") or []
+                all_lcsc_valid = all(_re.match(r"^C\d+$", str(s.get("selected_lcsc", ""))) for s in slots)
+                com = client.post(f"{base}/api/v1/arch/commit", json={"spec": dec}).json()
+                staged_pid = (com.get("patch") or {}).get("patch_id")
+                bb_m3 = client.get(f"{base}/api/v1/squad/blackboard").json()
+                m3_ok = bool(
+                    dec.get("ok")
+                    and len(slots) >= 6
+                    and all_lcsc_valid
+                    and (dec.get("summary") or {}).get("basic_lib_ratio_pct", 0) >= 50
+                    and len(dec.get("peripheral_budget") or []) >= 4
+                    and com.get("ok")
+                    and bom_csv.exists()
+                    and spec_json.exists()
+                    and bool(staged_pid)
+                    and bool(bb_m3.get("hardware_spec"))
+                )
+                report["checks"]["m3_requirement_bom_wizard"] = {
+                    "ok": m3_ok,
+                    "bom_slots": len(slots),
+                    "basic_lib_ratio_pct": (dec.get("summary") or {}).get("basic_lib_ratio_pct"),
+                    "pinmux_entries": len(dec.get("peripheral_budget") or []),
+                    "bom_csv_exists": bom_csv.exists(),
+                    "spec_json_exists": spec_json.exists(),
+                    "staged_patch_id": staged_pid,
+                    "blackboard_synced": bool(bb_m3.get("hardware_spec")),
+                }
+                if not m3_ok:
+                    failed.append("m3_requirement_bom_wizard")
+            finally:
+                if staged_pid:
+                    try:
+                        client.post(f"{base}/api/v1/ide/patches/{staged_pid}/reject")
+                    except Exception:
+                        pass
+                bom_csv.unlink(missing_ok=True)
+                spec_json.unlink(missing_ok=True)
+                if not hw_existed and hw_dir.exists() and not any(hw_dir.iterdir()):
+                    hw_dir.rmdir()
+                core.advisor.active_spec = None
         finally:
             if mock_srv is not None:
                 mock_srv.shutdown()

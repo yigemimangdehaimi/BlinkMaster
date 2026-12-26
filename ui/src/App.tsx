@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import {
-  Files, Search, Cpu, Zap, PlugZap, Wrench, X, Terminal, Activity, AlertCircle,
-  Lightbulb, OctagonX, FolderOpen, FileDiff, TerminalSquare, Check,
+import { Files, Search, Cpu, Zap, PlugZap, Wrench, X, Terminal, Activity, AlertCircle,
+  Lightbulb, OctagonX, FolderOpen, FileDiff, TerminalSquare, Check, ClipboardList,
 } from 'lucide-react'
 import { ActivityView, LeftSidebar } from './components/LeftSidebar'
 import { MonacoEditorPane } from './components/MonacoEditorPane'
@@ -9,6 +8,7 @@ import { OscilloscopePane } from './components/OscilloscopePane'
 import { RightAgentCockpit } from './components/RightAgentCockpit'
 import { QuickCommandItem, QuickFileItem, QuickInputModal } from './components/QuickInputModal'
 import { TerminalPane } from './components/TerminalPane'
+import { RequirementWizardModal } from './components/RequirementWizardModal'
 import { CaptureResult, OpenTab, SerialLog, SerialSample, StagedPatch, WorkspaceData } from './types'
 
 const LAYOUT_KEY = 'blinkmaster_layout_v1'
@@ -64,6 +64,7 @@ export default function App() {
   const [layout, setLayout] = useState<LayoutPrefs>(loadLayout)
   const [quickOpen, setQuickOpen] = useState(false)
   const [quickPrefix, setQuickPrefix] = useState<'' | '@' | '>'>('')
+  const [wizardOpen, setWizardOpen] = useState(false)
   const [folderModal, setFolderModal] = useState<{ open: boolean; recent: string[]; input: string }>({
     open: false,
     recent: [],
@@ -431,6 +432,7 @@ export default function App() {
 
   const commands: QuickCommandItem[] = useMemo(
     () => [
+      { id: 'req_wizard', label: '立项: 打开需求拆解与元器件选型工作台', detail: '真实立创 C 编号 BOM + 引脚预算 + board_pinmux.h', action: () => setWizardOpen(true) },
       { id: 'open_folder', label: '打开本地工程文件夹…', detail: '切换 Keil / CubeIDE / CMake 工程', action: handleOpenProject },
       { id: 'build', label: 'MCU: 运行编译语法检查', detail: '解析 GCC 错误并渲染波浪线', action: () => { handleBuild() } },
       { id: 'fault', label: 'MCU: 解码最新 HardFault 并定位源码', action: () => { handleDecodeFault() } },
@@ -485,6 +487,13 @@ export default function App() {
             title="打开本地 Keil / STM32CubeIDE / CMake 工程"
           >
             <FolderOpen size={12} className="text-[#dcb67a]" /> 打开工程
+          </button>
+          <button
+            onClick={() => setWizardOpen(true)}
+            className="flex items-center gap-1 px-2 py-0.5 rounded bg-[#007acc]/30 hover:bg-[#007acc]/55 border border-[#007acc]/50 text-[#9cdcfe] text-[11px] font-normal"
+            title="从一句话需求拆解电源树、引脚预算与真实立创商城 BOM"
+          >
+            <ClipboardList size={12} /> 需求拆解与选型
           </button>
         </div>
 
@@ -769,6 +778,17 @@ export default function App() {
         onSelectFile={(p) => openFile(p)}
         onSelectSymbol={(ln) => setJumpLine({ line: ln, nonce: Date.now() })}
         onRunCommand={(cmd) => cmd.action()}
+      />
+
+      {/* Requirement Decomposition & LCSC BOM Wizard Modal (M3) */}
+      <RequirementWizardModal
+        open={wizardOpen}
+        onClose={() => setWizardOpen(false)}
+        onCommitted={async ({ bom_path, patch }) => {
+          await refreshWorkspace()
+          if (patch) setActivePatch(patch)
+          notify(`已导出 ${bom_path} 并提交 User/board_pinmux.h 待审补丁`)
+        }}
       />
 
       {/* Fallback Folder Picker Modal (browser dev mode without pywebview window) */}

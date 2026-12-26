@@ -25,7 +25,7 @@ BlinkMaster/
 ├── packaging/               # BlinkMaster.spec / version_info.txt / generate_icon.py / build_release.ps1
 ├── scripts/                 # env_doctor.py / bootstrap_toolchains.py / setup_dev_env.ps1
 ├── docs/                    # 设计蓝图、早期初稿、交接指南、toolchain_manifest.json
-├── dist/BlinkMaster/        # 已打包独立运行目录（含 点灯大师.exe，21.90 MB；总计 227.57 MB）
+├── dist/BlinkMaster/        # 已打包独立运行目录（含 点灯大师.exe，21.93 MB；总计 227.63 MB）
 ├── 启动点灯大师.cmd          # 一键启动已打包 EXE
 ├── 启动开发模式.cmd          # 一键启动开发态 app/main.py
 └── requirements.txt         # Python 依赖清单
@@ -53,14 +53,14 @@ BlinkMaster/
    - **每推进并自检通过一项功能或子里程碑**（确认 `git status` 无密钥、`*.dpapi.json`、`dist/`、`ui/dist/` 大体积产物混入，且 `--self-test` 通过后），**必须立即执行 `git add .` + `git commit -m "..."`，随后运行 `& "d:\AI_workspace\BlinkMaster\embedded-agent-runtime\.venv\Scripts\python.exe" scripts\github_sync.py` 推送至 GitHub（`origin main`）完成远端备份**，严禁积压多个功能不上传。
    - 同步脚本通过官方 GitHub CLI API（`C:\Users\31669\.gemini\config\plugins\github\skills\github\scripts\gh.cmd api`）直传 Git Data，免去 Windows `schannel` 吊销报错与凭据弹窗；本仓库作者身份：`yigemimangdehaimi <139201864+yigemimangdehaimi@users.noreply.github.com>`（严禁在命令行打印 `GH_TOKEN` 或 `gh auth token`）。
 
-## 4. 当前状态与下一步（M1 + M2 已通，待推进 M2.5–M5）
+## 4. 当前状态与下一步（M1 + M2 + M2.5 + M3 已通，待推进 M4–M6）
 
-- **已完成并验证通过（`点灯大师.exe --self-test` 退出码 `0`，7/7 `all_ok: true`，零外部 CDN）**：
-  - **M1**：离线 VS Code 工作台、Keil `.uvprojx` + `GBK` + `tree-sitter-c` 符号解析、`SIM-STM32-FOC` + `SciPy` 抓数分析出图、`/mcp`（9 工具）、`libngspice-0.dll` 瞬态仿真 + 嘉立创 `7628` 阻抗 + `.ioc` 网表审查、PyInstaller 独立 EXE 打包。
-  - **M2**：多轮 OpenAI `tool_calls` SSE 流式闭环（含 `reasoning_content` 思考折叠、`ToolTraceCard`、`HardwareBlackboard`、5 角色独立模型路由、`@文件/@capture/@logs/@blackboard` 上下文引用与 `Vision` 多模态自动降级）、Windows 双层原生加密凭据库（`win32cred` + `DPAPI` 回退，磁盘零明文）、`MCP resources/prompts` 扩展与 HTTP/Stdio 双配置导出、AI 实验激励护栏开关与急停解除、`.bak` 快照一键回滚。
+- **已完成并验证通过（`点灯大师.exe --self-test` 退出码 `0`，9/9 `all_ok: true`，11 个 MCP 工具，零外部 CDN）**：
+  - **M1**：离线 VS Code 工作台、Keil `.uvprojx` + `GBK` + `tree-sitter-c` 符号解析、`SIM-STM32-FOC` + `SciPy` 抓数分析出图、`/mcp`、`libngspice-0.dll` 瞬态仿真 + 嘉立创 `7628` 阻抗 + `.ioc` 网表审查、PyInstaller 独立 EXE 打包。
+  - **M2**：多轮 OpenAI `tool_calls` SSE 流式闭环、5 角色独立模型、`win32cred` + `DPAPI` 双层加密凭据库、`HardwareBlackboard`、`@` 引用、`MCP resources/prompts`、实验护栏与 `.bak` 快照回滚。
+  - **M2.5**：对标 `microsoft/vscode` 的可拖拽 `Sash` 分屏与折叠持久化、`QuickInput`（`Ctrl+P` / `@` / `>` 命令面板）、集成 PowerShell 终端、打开任意本地工程目录、多文件 `Working Set` 审批、Monaco GCC 波浪线；修复 `SKIP_DIRS` 误匹配绝对路径 `dist/` 的隐藏问题。
+  - **M3**：`app/req_bom_advisor.py` 与双栏「需求拆解与元器件选型工作台」模态框（真实立创 `Cxxxxx` 编号、SMT 基础库优先、防冲突引脚预算、一键导出 `Hardware/BOM_JLCPCB_SMT.csv` + `hardware_spec.json` + `User/board_pinmux.h` Diff 补丁及共享黑板同步）。
 - **下一步优先级（详见 `docs/04-点灯大师_软硬协同与需求选型架构升级计划_v3.0.md` 与 `docs/03-工程交接与后续开发指南_Handoff.md`）**：
-  1. **M2.5（VS Code 源码级交互体验）**：可拖拽 `Sash` 分割条 + `QuickInput`（`Ctrl+P`/`@`/`>`）+ 集成终端 + 打开任意本地工程 + 多文件 `Working Set` 审批 + Monaco GCC 波浪线。
-  2. **M3（需求拆解与元器件选型对话框）**：双栏工作台、防冲突引脚预算、真实立创 `Cxxxxx` 基础库选型、一键导出 `BOM_JLCPCB_SMT.csv` / `hardware_spec.json` / `board_pinmux.h`。
-  3. **M4（软件侧编译/烧录/调试闭环）**：`pyOCD` 无停机 `Live Watch`、`OpenOCD`/`STM32_Programmer_CLI` 进度条、`CMSIS-SVD` 寄存器树与实板 SWD `HardFault` 回溯。
-  4. **M5（硬件侧外部 EDA 实时桥）**：`eda_plugins/jlceda_bridge`（`.eext` WebSocket/CLI）+ `eda_plugins/altium_bridge`（`X2.exe RunScript`）+ `libngspice-0.dll` 批量扫参对比图。
-  5. **M6（依赖管家与安装器）**：流式下载 + SHA-256 校验解压与绿色版 `.zip` / Inno Setup 安装器 / GitHub Release。
+  1. **M4（软件侧编译/烧录/调试闭环）**：`pyOCD` 无停机 `Live Watch`、`OpenOCD`/`STM32_Programmer_CLI` 进度条、`CMSIS-SVD` 寄存器树与实板 SWD `HardFault` 回溯。
+  2. **M5（硬件侧外部 EDA 实时桥）**：`eda_plugins/jlceda_bridge`（`.eext` WebSocket/CLI）+ `eda_plugins/altium_bridge`（`X2.exe RunScript`）+ `libngspice-0.dll` 批量扫参对比图。
+  3. **M6（依赖管家与安装器）**：流式下载 + SHA-256 校验解压与绿色版 `.zip` / Inno Setup 安装器 / GitHub Release。

@@ -311,10 +311,22 @@ class SquadOrchestrator:
                 "nets_checked": ea.get("nets_checked"),
                 "finding_count": ea.get("finding_count"),
             }
+        hw_spec = None
+        if self.registry.advisor.active_spec:
+            sp = self.registry.advisor.active_spec
+            hw_spec = {
+                "project_title": sp.get("project_title"),
+                "voltage": sp.get("voltage"),
+                "layers": sp.get("layers"),
+                "stackup_id": sp.get("stackup_id"),
+                "interfaces": sp.get("interfaces"),
+                "summary": sp.get("summary"),
+            }
         return {
             "ok": True,
             "ide": self.registry.ide.get_snapshot(),
             "serial": self.registry.serial_hub.status(),
+            "hardware_spec": hw_spec,
             "last_capture": cap_digest,
             "last_sim_result": sim_digest,
             "last_eda_audit": eda_digest,

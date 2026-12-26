@@ -21,6 +21,7 @@ from app.env_manager import EnvironmentManager
 from app.mcu_devops import McuDevOps
 from app.orchestrator import SquadOrchestrator
 from app.paths import CAPTURES_DIR, DEMO_PROJECT_DIR, ENDPOINT_FILE, UI_DIST_DIR
+from app.req_bom_advisor import RequirementBomAdvisor
 from app.serial_hub import SerialHub, parse_c_struct_header
 from app.sim_eda import JLC_STACKUPS, audit_ioc_vs_netlist, calc_jlc_stackup_impedance, run_spice_transient
 
@@ -33,7 +34,8 @@ class BlinkMasterCore:
         self.serial_hub = SerialHub()
         self.analyzer = TelemetryAnalyzer()
         self.mcu = McuDevOps(self.env, self.serial_hub)
-        self.tools = AIToolsRegistry(self.ide, self.serial_hub, self.analyzer, self.mcu)
+        self.advisor = RequirementBomAdvisor()
+        self.tools = AIToolsRegistry(self.ide, self.serial_hub, self.analyzer, self.mcu, self.advisor)
         self.squad = SquadOrchestrator(self.tools)
 
     def shutdown(self) -> None:
@@ -321,6 +323,38 @@ def create_app(core: BlinkMasterCore | None = None) -> tuple[FastAPI, BlinkMaste
     @app.post("/api/v1/eda/audit")
     def api_eda_audit() -> dict[str, Any]:
         return c.tools.call_tool("eda_audit_ioc_netlist", {})
+
+    # --- M3 Requirement Decomposition & LCSC Component Selection Wizard ---
+    @app.get("/api/v1/arch/catalog")
+    def arch_catalog(q: str = "", category: str | None = None, basic_only: bool = False) -> dict[str, Any]:
+        items = c.advisor.search_catalog(query=q, category=category, basic_only=basic_only)
+        return {"ok": True, "count": len(items), "items": items}
+
+    @app.post("/api/v1/arch/decompose")
+    async def arch_decompose(req: Request) -> dict[str, Any]:
+        b = await req.json()
+        spec = c.tools.call_tool(
+            "arch_decompose_and_select_bom",
+            {
+                "requirement": str(b.get("requirement", "")),
+                **(b.get("constraints") or {}),
+            },
+            source="wizard",
+        )
+        return spec
+
+    @app.post("/api/v1/arch/commit")
+    async def arch_commit(req: Request) -> dict[str, Any]:
+        b = await req.json()
+        return c.tools.call_tool(
+            "arch_commit_hardware_spec",
+            {
+                "spec": b.get("spec"),
+                "requirement": b.get("requirement", ""),
+                "selected_overrides": b.get("selected_overrides") or {},
+            },
+            source="wizard",
+        )
 
     # --- AI Squad Cockpit ---
     @app.get("/api/v1/squad/config")

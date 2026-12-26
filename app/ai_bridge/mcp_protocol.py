@@ -108,6 +108,7 @@ def handle_mcp_jsonrpc(payload: dict[str, Any], registry: AIToolsRegistry) -> di
             state = {
                 "ide": registry.ide.get_snapshot(),
                 "serial": registry.serial_hub.status(),
+                "hardware_spec": registry.advisor.active_spec,
                 "last_capture": registry.last_capture,
                 "last_sim_result": registry.last_sim_result,
                 "last_eda_audit": registry.last_eda_audit,

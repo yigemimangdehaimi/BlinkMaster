@@ -225,10 +225,13 @@ class CodeIdeEngine:
     def list_all_files(self, max_files: int = 1000) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []
         for fp in sorted(self.workspace_root.rglob("*"), key=lambda p: str(p).lower()):
-            if not fp.is_file() or any(part in SKIP_DIRS for part in fp.parts):
+            if not fp.is_file():
                 continue
             try:
-                rel = str(fp.relative_to(self.workspace_root)).replace("\\", "/")
+                rel_obj = fp.relative_to(self.workspace_root)
+                if any(part in SKIP_DIRS for part in rel_obj.parts[:-1]):
+                    continue
+                rel = str(rel_obj).replace("\\", "/")
                 sz = fp.stat().st_size
             except Exception:
                 continue
@@ -360,9 +363,12 @@ class CodeIdeEngine:
             "Hardware/Config": [],
         }
         for fp in self.workspace_root.rglob("*"):
-            if not fp.is_file() or any(part in SKIP_DIRS for part in fp.parts):
+            if not fp.is_file():
                 continue
-            rel = str(fp.relative_to(self.workspace_root)).replace("\\", "/")
+            rel_obj = fp.relative_to(self.workspace_root)
+            if any(part in SKIP_DIRS for part in rel_obj.parts[:-1]):
+                continue
+            rel = str(rel_obj).replace("\\", "/")
             item = {"name": fp.name, "path": rel, "type": "file", "ext": fp.suffix.lower(), "exists": True}
             low = rel.lower()
             if "pid" in low or "control" in low or "foc" in low:
@@ -471,7 +477,10 @@ class CodeIdeEngine:
         pattern = re.compile(query if is_regex else re.escape(query), flags)
         hits: list[dict[str, Any]] = []
         for fp in self.workspace_root.rglob("*"):
-            if not fp.is_file() or any(part in SKIP_DIRS for part in fp.parts):
+            if not fp.is_file():
+                continue
+            rel_obj = fp.relative_to(self.workspace_root)
+            if any(part in SKIP_DIRS for part in rel_obj.parts[:-1]):
                 continue
             if fp.suffix.lower() not in TEXT_EXTENSIONS:
                 continue
@@ -479,7 +488,7 @@ class CodeIdeEngine:
                 _, text = detect_encoding_and_decode(fp.read_bytes())
             except Exception:
                 continue
-            rel = str(fp.relative_to(self.workspace_root)).replace("\\", "/")
+            rel = str(rel_obj).replace("\\", "/")
             for ln_no, line in enumerate(text.splitlines(), start=1):
                 if pattern.search(line):
                     hits.append({"path": rel, "line": ln_no, "preview": line.strip()[:140]})

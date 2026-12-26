@@ -9,6 +9,7 @@ from typing import Any
 from app.ai_bridge.analyzer import TelemetryAnalyzer
 from app.code_ide import CodeIdeEngine
 from app.mcu_devops import McuDevOps
+from app.req_bom_advisor import RequirementBomAdvisor
 from app.serial_hub import SerialHub
 from app.sim_eda import audit_ioc_vs_netlist, calc_jlc_stackup_impedance, run_spice_transient
 
@@ -43,6 +44,11 @@ def summarize_tool_output(name: str, res: dict[str, Any]) -> str:
         return f"SPICE V(1tau)={metrics.get('v_1tau')}V, Vfinal={metrics.get('v_final')}V"
     if name == "eda_audit_ioc_netlist":
         return f"核查 {res.get('nets_checked', 0)} 条网络, 检出 {res.get('finding_count', 0)} 项风险"
+    if name == "arch_decompose_and_select_bom":
+        sm = res.get("summary") or {}
+        return f"生成 {sm.get('total_unique_parts', 0)} 类选型 (基础库 {sm.get('basic_lib_ratio_pct', 0)}%, ¥{sm.get('estimated_bom_cny', 0)})"
+    if name == "arch_commit_hardware_spec":
+        return f"已导出 {res.get('bom_path')} 并提交 board_pinmux.h 补丁"
     return "执行完成"
 
 
@@ -53,11 +59,13 @@ class AIToolsRegistry:
         serial_hub: SerialHub,
         analyzer: TelemetryAnalyzer,
         mcu: McuDevOps,
+        advisor: RequirementBomAdvisor | None = None,
     ) -> None:
         self.ide = ide
         self.serial_hub = serial_hub
         self.analyzer = analyzer
         self.mcu = mcu
+        self.advisor = advisor or RequirementBomAdvisor()
         self.last_capture: dict[str, Any] | None = None
         self.last_sim_result: dict[str, Any] | None = None
         self.last_eda_audit: dict[str, Any] | None = None
@@ -178,6 +186,32 @@ class AIToolsRegistry:
                 "name": "eda_audit_ioc_netlist",
                 "description": "交叉审查 STM32CubeMX (.ioc) 与原理图网表，自动检出 UART TX/RX 接反、I2C 漏上拉与 SWD 冲突，并生成 Altium DelphiScript。",
                 "inputSchema": {"type": "object", "properties": {}},
+            },
+            {
+                "name": "arch_decompose_and_select_bom",
+                "description": "需求拆解与立创商城元器件选型：根据自然语言需求生成电源树、嘉立创叠层推荐、无冲突 MCU 外设引脚预算及基础库优先的真实 C 编号 BOM。",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "requirement": {"type": "string", "description": "一句话硬件/系统需求描述"},
+                        "voltage": {"type": "string", "description": "可选：5V/12V/24V/36V"},
+                        "layers": {"type": "integer", "description": "可选：2 或 4"},
+                        "interfaces": {"type": "array", "items": {"type": "string"}, "description": "可选：CAN/RS485/USB/I2C"},
+                    },
+                    "required": ["requirement"],
+                },
+            },
+            {
+                "name": "arch_commit_hardware_spec",
+                "description": "确认选型并写入 Hardware/hardware_spec.json、嘉立创 SMT BOM (Hardware/BOM_JLCPCB_SMT.csv)，同时向 Monaco DiffEditor 提交 User/board_pinmux.h 补丁。",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "spec": {"type": "object", "description": "可选：arch_decompose_and_select_bom 返回的规格对象"},
+                        "requirement": {"type": "string", "description": "可选：未传 spec 时按该需求即时拆解并落盘"},
+                        "selected_overrides": {"type": "object", "description": "可选：{slot_id: lcsc_code} 备选料覆盖"},
+                    },
+                },
             },
         ]
 
@@ -300,5 +334,21 @@ class AIToolsRegistry:
             res["net_file"] = net_files[0].name
             self.last_eda_audit = res
             return res
+
+        if name == "arch_decompose_and_select_bom":
+            cons: dict[str, Any] = {}
+            if params.get("voltage"):
+                cons["voltage"] = params["voltage"]
+            if params.get("layers"):
+                cons["layers"] = params["layers"]
+            if params.get("interfaces"):
+                cons["interfaces"] = params["interfaces"]
+            return self.advisor.decompose_requirement(str(params.get("requirement", "")), cons)
+
+        if name == "arch_commit_hardware_spec":
+            spec = params.get("spec")
+            if not isinstance(spec, dict) or not spec.get("bom_slots"):
+                spec = self.advisor.active_spec or self.advisor.decompose_requirement(str(params.get("requirement", "")))
+            return self.advisor.commit_hardware_spec(self.ide, spec, params.get("selected_overrides"))
 
         return {"ok": False, "error": f"Unknown tool: {name}"}

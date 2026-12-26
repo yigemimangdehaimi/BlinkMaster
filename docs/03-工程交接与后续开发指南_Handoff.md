@@ -1,6 +1,6 @@
 # 工程交接与后续开发指南（Handoff）
 
-> 更新日期：2026-12-25｜当前里程碑：**v1.1（M1 + M2 全通 + 独立 EXE 7/7 冻结自检验证通过）**
+> 更新日期：2026-12-26｜当前里程碑：**v1.3（M1 + M2 + M2.5 + M3 全通 + 独立 EXE 9/9 冻结自检验证通过，11 个 MCP 工具）**
 > 开源备份仓库：`https://github.com/yigemimangdehaimi/BlinkMaster`（`main` 分支，MIT 协议｜**铁律：每完成并自检通过一项功能立即 `git add .` + `git commit` + 运行 `scripts\github_sync.py` 同步推送至 GitHub**）
 
 ## 一、核心模块清单
@@ -46,8 +46,8 @@
 ## 三、v3.0 里程碑路线图（详见 `docs/04-点灯大师_软硬协同与需求选型架构升级计划_v3.0.md`）
 
 - [x] **M2（多模型真 Tool-Calling 协同）**：已完成 `app/orchestrator.py` 标准 `tools` 多轮 `tool_calls` 自动执行闭环、SSE `/api/v1/squad/chat/stream` 流式推送、五角色独立模型 ID 配置、`app/secret_store.py` Windows 凭据管理器/DPAPI 双层加密存储、`HardwareBlackboard`、`@` 引用、`MCP resources/prompts` 与 HTTP/Stdio 双配置、实验护栏开关及 `.bak` 快照回滚；独立 EXE 7/7 `--self-test` 已通过。
-- [ ] **M2.5（VS Code 源码级交互体验升级）**：可拖拽 `Sash` 分割条 + 折叠持久化、`QuickInput`（`Ctrl+P` 文件 / `@` 符号 / `>` 命令面板）、集成终端面板、打开任意本地工程文件夹、多文件 `Working Set` 变更集审批、Monaco GCC 编译报错波浪线。
-- [ ] **M3（需求拆解与元器件选型对话框）**：`app/req_bom_advisor.py` 真实立创 `Cxxxxx` 基础库目录、引导式需求拆解、电源树/叠层推荐、MCU 外设引脚防冲突预算、双栏选型对话框与一键导出 `Hardware/BOM_JLCPCB_SMT.csv` / `Hardware/hardware_spec.json` / `User/board_pinmux.h` Diff 补丁。
+- [x] **M2.5（VS Code 源码级交互体验升级）**：已完成可拖拽 `Sash` 分割条 + 折叠持久化（`Ctrl+B`/`Ctrl+J`/`Ctrl+Alt+B`）、`QuickInputModal`（`Ctrl+P` / `@` / `>` 命令面板）、集成 `TerminalPane`、打开任意本地工程文件夹（原生对话框 + 浏览器回退模态）、多文件 `Working Set` 批量审批、Monaco GCC 编译波浪线，并修复冻结版路径命中 `dist/` 导致 `SKIP_DIRS` 误过滤的问题。
+- [x] **M3（需求拆解与元器件选型对话框）**：已完成 `app/req_bom_advisor.py`（真实立创 `Cxxxxx` 基础库目录、引导式需求拆解、电源树/叠层、防冲突 MCU 引脚预算）、双栏 `RequirementWizardModal.tsx`、2 个新 MCP 工具（`arch_decompose_and_select_bom` / `arch_commit_hardware_spec`，总计 **11 工具**）以及一键导出 `Hardware/BOM_JLCPCB_SMT.csv`、`Hardware/hardware_spec.json` 与 `User/board_pinmux.h` Diff 补丁；独立 EXE 9/9 `--self-test` 已通过。
 - [ ] **M4（软件侧：编译诊断 + 烧录 + `Run & Debug`）**：接入 `pyOCD` CoreSight `AHB-AP` 无停机 `Live Watch` 实时曲线（配合 `pyelftools` `.elf` 符号解析）、`OpenOCD` / `STM32_Programmer_CLI` 真机烧录日志流、`CMSIS-SVD` 寄存器位域树与实板 SWD `HardFault` 回溯。
 - [ ] **M5（硬件侧：外部嘉立创 EDA Pro & Altium Designer 实时桥）**：在 `eda_plugins/jlceda_bridge/` 编写 `.eext` WebSocket/CLI 网关，在 `eda_plugins/altium_bridge/` 编写 `X2.exe -RScriptingSystem:RunScript` 进程桥；扩展 `sim_eda.py` 支持阻容批量 Sweep 与 AC 波德图。
 - [ ] **M6（依赖管家下载中心与双形态发布）**：在 `env_manager.py` 中实现带进度条与 SHA-256 校验的便携工具链下载器（`arm-gnu-toolchain`、`openocd`、`clangd`、`stm32-svd-pack`）；编写 `packaging/installer.iss`（Inno Setup 6），产出绿色便携版 `.zip` 并发布 GitHub Release。
