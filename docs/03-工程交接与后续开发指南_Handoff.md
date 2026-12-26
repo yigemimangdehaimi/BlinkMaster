@@ -43,13 +43,14 @@
 8. `sim_run_spice_or_stackup` — `libngspice-0.dll` 瞬态仿真或嘉立创叠层阻抗计算
 9. `eda_audit_ioc_netlist` — `.ioc` ↔ 网表防呆审查 + Altium `DelphiScript` 生成
 
-## 三、M2 → M5 后续开发建议清单
+## 三、v3.0 里程碑路线图（详见 `docs/04-点灯大师_软硬协同与需求选型架构升级计划_v3.0.md`）
 
 - [x] **M2（多模型真 Tool-Calling 协同）**：已完成 `app/orchestrator.py` 标准 `tools` 多轮 `tool_calls` 自动执行闭环、SSE `/api/v1/squad/chat/stream` 流式推送、五角色独立模型 ID 配置、`app/secret_store.py` Windows 凭据管理器/DPAPI 双层加密存储、`HardwareBlackboard`、`@` 引用、`MCP resources/prompts` 与 HTTP/Stdio 双配置、实验护栏开关及 `.bak` 快照回滚；独立 EXE 7/7 `--self-test` 已通过。
-- [ ] **M2.5（编辑器增强）**：加入 `Ctrl+P` 快速文件跳转面板、`allotment` 可拖拽分割线、`xterm.js` 真实 ANSI 终端、打开本地任意工程文件夹原生对话框（`pywebview.create_file_dialog`）。
-- [ ] **M3（真机调试与无停机抓数）**：接入 `pyOCD` CoreSight `AHB-AP` 后台读内存实现类 Keil `Live Watch` 实时曲线（配合 `pyelftools` `.elf` 全局变量地址解析）；接入 `OpenOCD` / `STM32_Programmer_CLI` 真机烧录日志流；接入 `watchfiles` 实时同步磁盘变更到文件树；渲染 GCC 编译报错波浪线到 Monaco Editor 与底部 Problems 面板。
-- [ ] **M4（EDA 插件与扫参对比）**：在 `eda_plugins/jlceda_bridge/` 编写嘉立创 EDA Pro `.eext` 本地 WebSocket 扩展；扩展 `sim_eda.py` 支持阻容批量 Sweep 与波德图 AC 分析。
-- [ ] **M5（分发与安装器）**：在 `env_manager.py` 中实现带进度条与 SHA-256 校验的便携工具链下载器（`arm-gnu-toolchain`、`openocd`、`clangd`、`stm32-svd-pack`）；编写 `packaging/installer.iss`（Inno Setup 6）生成向导式安装包，同时在 `build_release.ps1` 追加产出绿色便携版 `.zip`。
+- [ ] **M2.5（VS Code 源码级交互体验升级）**：可拖拽 `Sash` 分割条 + 折叠持久化、`QuickInput`（`Ctrl+P` 文件 / `@` 符号 / `>` 命令面板）、集成终端面板、打开任意本地工程文件夹、多文件 `Working Set` 变更集审批、Monaco GCC 编译报错波浪线。
+- [ ] **M3（需求拆解与元器件选型对话框）**：`app/req_bom_advisor.py` 真实立创 `Cxxxxx` 基础库目录、引导式需求拆解、电源树/叠层推荐、MCU 外设引脚防冲突预算、双栏选型对话框与一键导出 `Hardware/BOM_JLCPCB_SMT.csv` / `Hardware/hardware_spec.json` / `User/board_pinmux.h` Diff 补丁。
+- [ ] **M4（软件侧：编译诊断 + 烧录 + `Run & Debug`）**：接入 `pyOCD` CoreSight `AHB-AP` 无停机 `Live Watch` 实时曲线（配合 `pyelftools` `.elf` 符号解析）、`OpenOCD` / `STM32_Programmer_CLI` 真机烧录日志流、`CMSIS-SVD` 寄存器位域树与实板 SWD `HardFault` 回溯。
+- [ ] **M5（硬件侧：外部嘉立创 EDA Pro & Altium Designer 实时桥）**：在 `eda_plugins/jlceda_bridge/` 编写 `.eext` WebSocket/CLI 网关，在 `eda_plugins/altium_bridge/` 编写 `X2.exe -RScriptingSystem:RunScript` 进程桥；扩展 `sim_eda.py` 支持阻容批量 Sweep 与 AC 波德图。
+- [ ] **M6（依赖管家下载中心与双形态发布）**：在 `env_manager.py` 中实现带进度条与 SHA-256 校验的便携工具链下载器（`arm-gnu-toolchain`、`openocd`、`clangd`、`stm32-svd-pack`）；编写 `packaging/installer.iss`（Inno Setup 6），产出绿色便携版 `.zip` 并发布 GitHub Release。
 
 ## 四、验收命令
 

@@ -58,8 +58,9 @@ BlinkMaster/
 - **已完成并验证通过（`点灯大师.exe --self-test` 退出码 `0`，7/7 `all_ok: true`，零外部 CDN）**：
   - **M1**：离线 VS Code 工作台、Keil `.uvprojx` + `GBK` + `tree-sitter-c` 符号解析、`SIM-STM32-FOC` + `SciPy` 抓数分析出图、`/mcp`（9 工具）、`libngspice-0.dll` 瞬态仿真 + 嘉立创 `7628` 阻抗 + `.ioc` 网表审查、PyInstaller 独立 EXE 打包。
   - **M2**：多轮 OpenAI `tool_calls` SSE 流式闭环（含 `reasoning_content` 思考折叠、`ToolTraceCard`、`HardwareBlackboard`、5 角色独立模型路由、`@文件/@capture/@logs/@blackboard` 上下文引用与 `Vision` 多模态自动降级）、Windows 双层原生加密凭据库（`win32cred` + `DPAPI` 回退，磁盘零明文）、`MCP resources/prompts` 扩展与 HTTP/Stdio 双配置导出、AI 实验激励护栏开关与急停解除、`.bak` 快照一键回滚。
-- **下一步优先级（详见 `docs/03-工程交接与后续开发指南_Handoff.md`）**：
-  1. **M2.5 编辑器增强**：`Ctrl+P` 快速跳转、`allotment` 可拖拽分割线、`xterm.js` 真实 ANSI 终端、原生打开工程文件夹对话框。
-  2. **M3 真机调试与无停机抓数**：接入真实 ST-Link / DAPLink `pyOCD` 无停机 `Live Watch` 读变量与 `OpenOCD` / `STM32_Programmer_CLI` 实板烧录进度条。
-  3. **M4 EDA 插件与扫参对比**：增加 **嘉立创 EDA Pro `.eext` 桥接扩展源码** 与 `libngspice-0.dll` 批量扫参对比图。
-  4. **M5 依赖管家与安装器**：流式下载 + SHA-256 校验解压（`arm-gnu-toolchain`、`openocd`、`clangd`）与 Inno Setup `packaging/installer.iss` / 绿色版 `.zip`。
+- **下一步优先级（详见 `docs/04-点灯大师_软硬协同与需求选型架构升级计划_v3.0.md` 与 `docs/03-工程交接与后续开发指南_Handoff.md`）**：
+  1. **M2.5（VS Code 源码级交互体验）**：可拖拽 `Sash` 分割条 + `QuickInput`（`Ctrl+P`/`@`/`>`）+ 集成终端 + 打开任意本地工程 + 多文件 `Working Set` 审批 + Monaco GCC 波浪线。
+  2. **M3（需求拆解与元器件选型对话框）**：双栏工作台、防冲突引脚预算、真实立创 `Cxxxxx` 基础库选型、一键导出 `BOM_JLCPCB_SMT.csv` / `hardware_spec.json` / `board_pinmux.h`。
+  3. **M4（软件侧编译/烧录/调试闭环）**：`pyOCD` 无停机 `Live Watch`、`OpenOCD`/`STM32_Programmer_CLI` 进度条、`CMSIS-SVD` 寄存器树与实板 SWD `HardFault` 回溯。
+  4. **M5（硬件侧外部 EDA 实时桥）**：`eda_plugins/jlceda_bridge`（`.eext` WebSocket/CLI）+ `eda_plugins/altium_bridge`（`X2.exe RunScript`）+ `libngspice-0.dll` 批量扫参对比图。
+  5. **M6（依赖管家与安装器）**：流式下载 + SHA-256 校验解压与绿色版 `.zip` / Inno Setup 安装器 / GitHub Release。

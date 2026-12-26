@@ -46,6 +46,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\setup_dev_env.ps1
 ## 5. 文档索引
 
 - [AGENTS.md](./AGENTS.md) — 工程上下文、开发规则与 Windows 实测避坑指南
+- [docs/04-点灯大师_软硬协同与需求选型架构升级计划_v3.0.md](./docs/04-点灯大师_软硬协同与需求选型架构升级计划_v3.0.md) — **最新 v3.0 规划**（需求拆解与立创选型工作台、对标 `microsoft/vscode` 软件体验与外部嘉立创/AD 双向桥）
 - [docs/01-点灯大师_工程设计与开发计划_v2.1.md](./docs/01-点灯大师_工程设计与开发计划_v2.1.md) — 完整架构设计蓝图（v2.1）
 - [docs/02-早期需求拆解与架构选型初稿.md](./docs/02-早期需求拆解与架构选型初稿.md) — 早期需求与选型讨论存档
 - [docs/03-工程交接与后续开发指南_Handoff.md](./docs/03-工程交接与后续开发指南_Handoff.md) — 模块清单、API/MCP 矩阵与 M2–M5 迭代路线
