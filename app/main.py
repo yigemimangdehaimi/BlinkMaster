@@ -1,0 +1,392 @@
+"""BlinkMaster (点灯大师) desktop entry point: pywebview native shell, --mcp-stdio, and --self-test."""
+from __future__ import annotations
+
+import argparse
+import ctypes
+import json
+import socket
+import sys
+import threading
+import time
+from pathlib import Path
+
+import httpx
+import uvicorn
+
+# Ensure project root is on sys.path when executed as script
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from app.ai_bridge.mcp_protocol import run_mcp_stdio_proxy
+from app.paths import ASSETS_DIR, ENDPOINT_FILE, UI_DIST_DIR, USER_DATA_DIR
+from app.server import BlinkMasterCore, create_app
+
+
+def _find_free_port(preferred: int = 18666) -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        if preferred > 0:
+            try:
+                s.bind(("127.0.0.1", preferred))
+                return int(s.getsockname()[1])
+            except OSError:
+                pass
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def _start_backend(port: int) -> tuple[uvicorn.Server, BlinkMasterCore, threading.Thread]:
+    import asyncio
+
+    core = BlinkMasterCore()
+    app, _ = create_app(core)
+    cfg = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", log_config=None, access_log=False)
+    server = uvicorn.Server(cfg)
+    server.install_signal_handlers = lambda: None  # safe inside background thread
+    startup_err: list[BaseException] = []
+
+    def _run() -> None:
+        try:
+            asyncio.run(server.serve())
+        except BaseException as exc:
+            startup_err.append(exc)
+            if sys.stderr:
+                sys.stderr.write(f"[BlinkMaster backend error] {exc!r}\n")
+
+    t = threading.Thread(target=_run, daemon=True)
+    t.start()
+
+    base_url = f"http://127.0.0.1:{port}"
+    ENDPOINT_FILE.write_text(
+        json.dumps({"base_url": base_url, "port": port, "token": core.token}, indent=2),
+        encoding="utf-8",
+    )
+    deadline = time.time() + 20.0
+    with httpx.Client(trust_env=False, timeout=1.0) as client:
+        while time.time() < deadline:
+            if startup_err:
+                raise RuntimeError(f"Backend crashed on startup: {startup_err[0]}")
+            try:
+                r = client.get(f"{base_url}/api/v1/health")
+                if r.status_code == 200:
+                    return server, core, t
+            except Exception:
+                time.sleep(0.1)
+    raise RuntimeError(f"Backend failed to become healthy on {base_url}")
+
+
+def run_self_test() -> int:
+    """Comprehensive end-to-end smoke test covering UI, Keil/GBK/AST, Telemetry/SciPy, MCP, SPICE, SecretVault & M2 SSE Tool-Calling."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from app.paths import CONFIG_DIR
+    from app.secret_store import delete_secret, load_secret, save_secret
+
+    port = _find_free_port(0)
+    server, core, t = _start_backend(port)
+    base = f"http://127.0.0.1:{port}"
+    report: dict = {"base_url": base, "user_data_dir": str(USER_DATA_DIR), "checks": {}}
+    failed = []
+    try:
+      with httpx.Client(trust_env=False, timeout=15.0) as client:
+        # 1. Static offline VS Code UI + zero external CDN check
+        r_ui = client.get(f"{base}/")
+        cdn_hits = []
+        if UI_DIST_DIR.exists():
+            for asset in list(UI_DIST_DIR.rglob("*.html")) + list(UI_DIST_DIR.rglob("*.js")):
+                try:
+                    txt_a = asset.read_text(encoding="utf-8", errors="ignore")
+                except Exception:
+                    continue
+                for bad in ("cdn.jsdelivr.net", "unpkg.com"):
+                    if bad in txt_a:
+                        cdn_hits.append(f"{asset.name}:{bad}")
+        ui_ok = r_ui.status_code == 200 and ("BlinkMaster" in r_ui.text or "点灯大师" in r_ui.text) and len(cdn_hits) == 0
+        report["checks"]["ui_served"] = {
+            "ok": ui_ok,
+            "status": r_ui.status_code,
+            "dist_exists": UI_DIST_DIR.exists(),
+            "cdn_hits": cdn_hits,
+        }
+        if not ui_ok:
+            failed.append("ui_served")
+
+        # 2. Keil .uvprojx + GBK lossless read + tree-sitter-c symbols
+        ws = client.get(f"{base}/api/v1/ide/workspace").json()
+        f_main = client.get(f"{base}/api/v1/ide/file", params={"path": "User/main.c"}).json()
+        ide_ok = (
+            ws.get("keil_source") == "STM32F407_FOC.uvprojx"
+            and f_main.get("encoding") == "gbk"
+            and "点灯大师示例工程" in f_main.get("content", "")
+            and len(f_main.get("symbols", [])) >= 4
+        )
+        report["checks"]["ide_keil_gbk_ast"] = {
+            "ok": ide_ok,
+            "keil_source": ws.get("keil_source"),
+            "main_encoding": f_main.get("encoding"),
+            "symbol_count": len(f_main.get("symbols", [])),
+            "symbols": [s["name"] for s in f_main.get("symbols", [])],
+        }
+        if not ide_ok:
+            failed.append("ide_keil_gbk_ast")
+
+        # 3. SIM-STM32-FOC stimulus + waveform capture + SciPy PID analysis + PNG/CSV
+        time.sleep(0.2)
+        cap = client.post(
+            f"{base}/api/v1/telemetry/capture",
+            json={"duration_ms": 900, "stimulus_cmd": "step 1200", "pre_trigger_ms": 100},
+        ).json()
+        cap_ok = bool(cap.get("ok") and cap.get("samples", 0) >= 80 and Path(cap.get("csv_path", "")).exists() and Path(cap.get("plot_path", "")).exists())
+        report["checks"]["telemetry_scipy_capture"] = {
+            "ok": cap_ok,
+            "samples": cap.get("samples"),
+            "effective_fs_hz": cap.get("effective_fs_hz"),
+            "overshoot_pct": cap.get("step_response", {}).get("overshoot_pct"),
+            "fft_dom_hz": cap.get("fft", {}).get("dominant_freq_hz"),
+            "csv_exists": Path(cap.get("csv_path", "")).exists() if cap.get("csv_path") else False,
+            "png_exists": Path(cap.get("plot_path", "")).exists() if cap.get("plot_path") else False,
+        }
+        if not cap_ok:
+            failed.append("telemetry_scipy_capture")
+
+        # 4. External MCP JSON-RPC 2.0 server (tools + resources + prompts)
+        mcp_list = client.post(f"{base}/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).json()
+        mcp_call = client.post(
+            f"{base}/mcp",
+            json={"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "ide_get_project_snapshot", "arguments": {}}},
+        ).json()
+        mcp_res = client.post(f"{base}/mcp", json={"jsonrpc": "2.0", "id": 3, "method": "resources/list"}).json()
+        mcp_prm = client.post(f"{base}/mcp", json={"jsonrpc": "2.0", "id": 4, "method": "prompts/list"}).json()
+        tcount = len(mcp_list.get("result", {}).get("tools", []))
+        rcount = len(mcp_res.get("result", {}).get("resources", []))
+        pcount = len(mcp_prm.get("result", {}).get("prompts", []))
+        mcp_ok = tcount >= 9 and rcount >= 2 and pcount >= 4 and not mcp_call.get("result", {}).get("isError", True)
+        report["checks"]["mcp_server"] = {"ok": mcp_ok, "tool_count": tcount, "resource_count": rcount, "prompt_count": pcount}
+        if not mcp_ok:
+            failed.append("mcp_server")
+
+        # 5. libngspice-0.dll in-memory SPICE + JLC 7628 stackup + .ioc Netlist audit
+        sp = client.post(f"{base}/api/v1/sim/spice", json={"circuit": "rc_step", "r_ohm": 1000, "c_uf": 1.0}).json()
+        st = client.post(f"{base}/api/v1/sim/stackup", json={"stackup_id": "JLC04161H-7628", "width_mm": 0.35, "gap_mm": 0.20}).json()
+        au = client.post(f"{base}/api/v1/eda/audit").json()
+        hw_ok = sp.get("ok") and abs(sp["metrics"]["v_1tau"] - 2.086) < 0.05 and st.get("ok") and au.get("finding_count", 0) >= 2
+        report["checks"]["spice_stackup_eda"] = {
+            "ok": hw_ok,
+            "spice_v_1tau": sp.get("metrics", {}).get("v_1tau"),
+            "jlc_7628_z0": st.get("results", {}).get("single_ended_z0_ohm"),
+            "eda_findings": au.get("finding_count"),
+        }
+        if not hw_ok:
+            failed.append("spice_stackup_eda")
+
+        # 6 & 7. Encrypted Secret Vault + Per-Role Models + Real Multi-Round OpenAI SSE tool_calls Loop
+        cfg_file = CONFIG_DIR / "models_config.json"
+        orig_cfg_text = cfg_file.read_text(encoding="utf-8") if cfg_file.exists() else None
+        orig_secret, _ = load_secret("default")
+        orig_roles_mem = json.loads(json.dumps(core.squad.config))
+        mock_srv = None
+        try:
+            test_key = "bm-selftest-ephemeral-9988"
+            custom_roles = [
+                {**r, "model": "kimi-k2.7-m2-test"} if r["id"] == "firmware" else r
+                for r in core.squad.config["roles"]
+            ]
+            client.post(f"{base}/api/v1/squad/config", json={"api_key": test_key, "roles": custom_roles})
+            pub_cfg = client.get(f"{base}/api/v1/squad/config").json()
+            disk_raw = cfg_file.read_text(encoding="utf-8") if cfg_file.exists() else ""
+            fw_role = next((r for r in pub_cfg.get("roles", []) if r["id"] == "firmware"), {})
+            sec_ok = bool(
+                pub_cfg.get("api_key_configured") is True
+                and pub_cfg.get("api_key_masked") == "****9988"
+                and pub_cfg.get("secret_backend") in ("wincred", "dpapi")
+                and fw_role.get("model") == "kimi-k2.7-m2-test"
+                and (test_key not in disk_raw)
+            )
+            report["checks"]["secret_store_and_role_models"] = {
+                "ok": sec_ok,
+                "secret_backend": pub_cfg.get("secret_backend"),
+                "masked": pub_cfg.get("api_key_masked"),
+                "plaintext_absent_on_disk": test_key not in disk_raw,
+                "firmware_model": fw_role.get("model"),
+            }
+            if not sec_ok:
+                failed.append("secret_store_and_role_models")
+
+            # Check 7: In-process Mock OpenAI SSE server exercising fragmented tool_calls -> Round 2 tool result
+            mock_meta: dict = {"rounds": 0, "saw_tools_count": 0, "saw_mention": False, "saw_tool_msg": False}
+
+            class _MockOpenAIHandler(BaseHTTPRequestHandler):
+                def log_message(self, format: str, *args: object) -> None:
+                    return
+
+                def do_POST(self) -> None:
+                    if not self.path.endswith("/chat/completions"):
+                        self.send_response(404)
+                        self.end_headers()
+                        return
+                    length = int(self.headers.get("Content-Length", "0"))
+                    body = json.loads(self.rfile.read(length).decode("utf-8"))
+                    mock_meta["rounds"] += 1
+                    msgs = body.get("messages") or []
+                    mock_meta["saw_tools_count"] = max(mock_meta["saw_tools_count"], len(body.get("tools") or []))
+                    joined_msgs = json.dumps(msgs, ensure_ascii=False)
+                    if "main.c" in joined_msgs or "STM32F407" in joined_msgs:
+                        mock_meta["saw_mention"] = True
+                    tool_msgs = [m for m in msgs if m.get("role") == "tool" and m.get("tool_call_id") == "call_m2_1"]
+
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.send_header("Cache-Control", "no-cache")
+                    self.end_headers()
+
+                    def _emit(obj: dict) -> None:
+                        self.wfile.write(f"data: {json.dumps(obj, ensure_ascii=False)}\n\n".encode("utf-8"))
+                        self.wfile.flush()
+
+                    if not tool_msgs:
+                        _emit({"choices": [{"delta": {"reasoning_content": "正在读取工程快照与遥测状态..."}}]})
+                        _emit({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "call_m2_1", "type": "function", "function": {"name": "ide_get_project_snapshot", "arguments": "{"}}]}}]})
+                        _emit({"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": "}"}}]}}]})
+                        _emit({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]})
+                    else:
+                        if "mcu_name" in str(tool_msgs[0].get("content", "")):
+                            mock_meta["saw_tool_msg"] = True
+                        _emit({"choices": [{"delta": {"content": "已完成多轮工具调用校验："}}]})
+                        _emit({"choices": [{"delta": {"content": "目标芯片 STM32F407VGTx。"}}]})
+                        _emit({"choices": [{"delta": {}, "finish_reason": "stop"}]})
+                    self.wfile.write(b"data: [DONE]\n\n")
+                    self.wfile.flush()
+
+            mock_srv = ThreadingHTTPServer(("127.0.0.1", 0), _MockOpenAIHandler)
+            mock_port = mock_srv.server_address[1]
+            mock_thread = threading.Thread(target=mock_srv.serve_forever, daemon=True)
+            mock_thread.start()
+
+            client.post(f"{base}/api/v1/squad/config", json={"base_url": f"http://127.0.0.1:{mock_port}/v1"})
+            events: list[dict] = []
+            with client.stream(
+                "POST",
+                f"{base}/api/v1/squad/chat/stream",
+                json={"prompt": "请结合 @User/main.c 检查当前工程快照", "context": {"role_id": "firmware"}},
+            ) as sr:
+                for line in sr.iter_lines():
+                    if not line:
+                        continue
+                    s = line.strip()
+                    if not s.startswith("data:"):
+                        continue
+                    p = s[5:].strip()
+                    if p == "[DONE]":
+                        break
+                    events.append(json.loads(p))
+
+            ev_types = [e.get("type") for e in events]
+            role_ev = next((e for e in events if e.get("type") == "role_start"), {})
+            done_ev = next((e for e in events if e.get("type") == "done"), {})
+            bb = client.get(f"{base}/api/v1/squad/blackboard").json()
+            bb_tools = [x.get("tool") for x in bb.get("recent_tool_calls", [])]
+
+            sse_ok = bool(
+                role_ev.get("model") == "kimi-k2.7-m2-test"
+                and "thinking_delta" in ev_types
+                and "tool_call_start" in ev_types
+                and "tool_call_result" in ev_types
+                and "text_delta" in ev_types
+                and len(done_ev.get("tool_traces", [])) == 1
+                and "STM32F407" in done_ev.get("reply", "")
+                and mock_meta["saw_tools_count"] >= 9
+                and mock_meta["saw_mention"]
+                and mock_meta["saw_tool_msg"]
+                and "ide_get_project_snapshot" in bb_tools
+            )
+            report["checks"]["m2_openai_sse_tool_calling_loop"] = {
+                "ok": sse_ok,
+                "rounds": mock_meta["rounds"],
+                "saw_tools_count": mock_meta["saw_tools_count"],
+                "saw_mention": mock_meta["saw_mention"],
+                "saw_tool_msg": mock_meta["saw_tool_msg"],
+                "event_types": ev_types,
+                "blackboard_has_tool": "ide_get_project_snapshot" in bb_tools,
+            }
+            if not sse_ok:
+                failed.append("m2_openai_sse_tool_calling_loop")
+        finally:
+            if mock_srv is not None:
+                mock_srv.shutdown()
+                mock_srv.server_close()
+            core.squad.config = orig_roles_mem
+            core.squad.clear_history()
+            if orig_cfg_text is not None:
+                cfg_file.write_text(orig_cfg_text, encoding="utf-8")
+            else:
+                cfg_file.unlink(missing_ok=True)
+            if orig_secret:
+                save_secret("default", orig_secret)
+            else:
+                delete_secret("default")
+
+        report["all_ok"] = len(failed) == 0
+        report["failed"] = failed
+        txt = json.dumps(report, ensure_ascii=False, indent=2)
+        (USER_DATA_DIR / "selftest_report.json").write_text(txt, encoding="utf-8")
+        if sys.stdout:
+            print(txt)
+        return 0 if not failed else 1
+    finally:
+        server.should_exit = True
+        core.shutdown()
+        t.join(timeout=2.0)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="点灯大师 (BlinkMaster)")
+    parser.add_argument("--mcp-stdio", action="store_true", help="Run as MCP stdio proxy")
+    parser.add_argument("--self-test", action="store_true", help="Run automated end-to-end smoke test")
+    args = parser.parse_args()
+
+    if args.mcp_stdio:
+        return run_mcp_stdio_proxy()
+    if args.self_test:
+        return run_self_test()
+
+    # Single-instance mutex on Windows so two windows don't fight over COM ports
+    try:
+        mutex = ctypes.windll.kernel32.CreateMutexW(None, False, "Global\\BlinkMaster_SingleInstance")
+        _ = mutex
+    except Exception:
+        pass
+
+    port = _find_free_port(18666)
+    server, core, t = _start_backend(port)
+    url = f"http://127.0.0.1:{port}"
+
+    try:
+        import webview
+
+        icon_path = ASSETS_DIR / "blinkmaster.ico"
+        win = webview.create_window(
+            title="点灯大师 (BlinkMaster) - 嵌入式多模型 AI IDE",
+            url=url,
+            width=1480,
+            height=900,
+            min_size=(1100, 680),
+            background_color="#181818",
+        )
+
+        def _on_closed() -> None:
+            server.should_exit = True
+            core.shutdown()
+
+        win.events.closed += _on_closed
+        webview.start(
+            gui="edgechromium",
+            icon=str(icon_path) if icon_path.exists() else None,
+        )
+    finally:
+        server.should_exit = True
+        core.shutdown()
+        t.join(timeout=2.0)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

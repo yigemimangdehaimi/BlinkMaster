@@ -1,0 +1,16 @@
+(netlist "BlinkMaster_STM32F407_FOC_Board_RevA"
+  (comp U1 "STM32F407VGT6" "LQFP100")
+  (comp U2 "CH340N" "SOP8")
+  (comp U3 "AT24C02" "SOP8")
+  (comp R1 "4.7k" "0603")
+  (comp C1 "100nF" "0603")
+
+  (net "USART1_TX" (U1 PA9) (U2 TXD))
+  (net "USART1_RX" (U1 PA10) (U2 RXD))
+  (net "I2C1_SCL" (U1 PB6) (U3 SCL) (R1 1))
+  (net "I2C1_SDA" (U1 PB7) (U3 SDA))
+  (net "SWDIO" (U1 PA13) (J1 2))
+  (net "SWCLK" (U1 PA14) (J1 3))
+  (net "3V3" (U1 VDD) (R1 2) (C1 1))
+  (net "GND" (U1 VSS) (C1 2))
+)

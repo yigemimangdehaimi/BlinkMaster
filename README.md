@@ -1,0 +1,52 @@
+# 点灯大师（BlinkMaster）
+
+> 面向嵌入式软硬件工程师的独立 Windows 桌面 AI IDE —— **VS Code 五区工作台 + Keil `.uvprojx`/`GBK` 双模代码编辑 + 全串口 `VOFA+` 示波器 + AI 自动抓数与 `SciPy` 量化分析接口（`MCP` / `OpenAPI`）+ `libngspice-0.dll` 与嘉立创叠层阻抗/网表审查**。
+>
+> **开源仓库**：[github.com/yigemimangdehaimi/BlinkMaster](https://github.com/yigemimangdehaimi/BlinkMaster) ｜ **许可协议**：[MIT License](./LICENSE) ｜ **当前状态**：`v1.1 · M1 + M2 Verified (7/7 Self-Tests Passing)`
+
+## 1. 迁移到新文件夹怎么打开？
+
+整个 **`BlinkMaster\`** 文件夹已整理为 **100% 自包含工程**（已内嵌 `ngspice-47` 便携 DLL/`.cm`、全部设计文档、构建脚本、示例工程与打包好的 `点灯大师.exe`）：
+
+1. 直接将本 **`BlinkMaster\`** 文件夹完整复制/移动到你希望的新位置。
+2. 在 Antigravity / VS Code / IDE 中打开该新文件夹，根目录下的 **`AGENTS.md`** 会自动向 AI 提供完整工程上下文与踩坑规则。
+
+## 2. 立即运行已打包程序
+
+- 本机构建后可双击根目录 **`启动点灯大师.cmd`**（或直接运行 `dist\BlinkMaster\点灯大师.exe`）。
+- 若你从 GitHub 全新克隆源码（仓库默认不追踪大体积构建产物 `dist/` 与 `ui/dist/`），请先按下方第 3 节「方式 B」运行 `scripts\setup_dev_env.ps1` 与 `packaging\build_release.ps1` 本地构建（或前往 GitHub Releases 下载绿色发行包）。
+- 首次打开无需配置 API Key，即可直接体验：
+  1. 左侧 **Keil 分组 / 物理树** 切换查看 `GBK` 编码 `User/main.c`，点击 **C/C++ 符号大纲** 跳转；
+  2. 底部 **`VOFA+` 实时示波器** 观察虚拟 `SIM-STM32-FOC` 200Hz 波形，点 **AI 激励抓数 + SciPy 分析** 弹窗查看诊断图；
+  3. 右侧 **AI 战队驾驶舱** 一键体验 `PID 自动整定`（弹窗进入 **Monaco DiffEditor** 审批红绿补丁）、`HardFault 源码定位`、`.ioc 与网表冲突审查`；
+  4. 左侧 **MCP 接口中心** 一键复制 JSON 配置，供 Cursor / Antigravity / Claude Desktop 外部 AI 自动抓数分析。
+
+## 3. 继续开发与重新打包
+
+### 方式 A：复用本机已装好的 `.venv`（推荐，零下载）
+- 启动开发态：双击 **`启动开发模式.cmd`**（自动检测本地 `.venv` → 同级 `embedded-agent-runtime\.venv` → 本机原 `.venv`）。
+- 重新构建并打包 EXE：
+  ```powershell
+  powershell -NoProfile -ExecutionPolicy Bypass -File packaging\build_release.ps1
+  ```
+
+### 方式 B：在全新电脑或纯独立环境建 `.venv`
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\setup_dev_env.ps1
+```
+完成后会生成工程内 `.venv\` 与 `ui\node_modules\` 并自动执行 `scripts\env_doctor.py` 更新 `docs\toolchain_manifest.json`。
+
+## 4. 外部 AI 客户端接入（MCP & OpenAPI）
+
+点灯大师启动后会在纯英文数据目录写入 `runtime_endpoint.json`（含当前回环地址 `base_url`）：
+- **HTTP MCP 端点**：`POST http://127.0.0.1:<port>/mcp`（JSON-RPC 2.0，暴露 9 个嵌入式抓数/分析/编辑/仿真工具）
+- **stdio MCP 代理**：`dist\BlinkMaster\点灯大师.exe --mcp-stdio`
+- **OpenAPI 交互文档**：`http://127.0.0.1:<port>/docs`
+
+## 5. 文档索引
+
+- [AGENTS.md](./AGENTS.md) — 工程上下文、开发规则与 Windows 实测避坑指南
+- [docs/01-点灯大师_工程设计与开发计划_v2.1.md](./docs/01-点灯大师_工程设计与开发计划_v2.1.md) — 完整架构设计蓝图（v2.1）
+- [docs/02-早期需求拆解与架构选型初稿.md](./docs/02-早期需求拆解与架构选型初稿.md) — 早期需求与选型讨论存档
+- [docs/03-工程交接与后续开发指南_Handoff.md](./docs/03-工程交接与后续开发指南_Handoff.md) — 模块清单、API/MCP 矩阵与 M2–M5 迭代路线
+- [docs/toolchain_manifest.json](./docs/toolchain_manifest.json) — 最新 6 大类全量依赖实测体检报告

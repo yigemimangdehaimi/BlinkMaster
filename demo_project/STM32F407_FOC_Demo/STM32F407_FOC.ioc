@@ -1,0 +1,18 @@
+#MicroXplorer Configuration settings - BlinkMaster Demo
+Mcu.Family=STM32F4
+Mcu.Name=STM32F407VGTx
+Mcu.Package=LQFP100
+ProjectManager.ProjectName=STM32F407_FOC
+RCC.SYSCLKFreq_VALUE=168000000
+PA9.Signal=USART1_TX
+PA9.Mode=Asynchronous
+PA10.Signal=USART1_RX
+PA10.Mode=Asynchronous
+PB6.Signal=I2C1_SCL
+PB6.Mode=I2C
+PB7.Signal=I2C1_SDA
+PB7.Mode=I2C
+PA13.Signal=SYS_JTMS-SWDIO
+PA14.Signal=SYS_JTCK-SWCLK
+PB0.Signal=ADC1_IN8
+PA8.Signal=TIM1_CH1

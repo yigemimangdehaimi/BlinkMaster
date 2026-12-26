@@ -1,0 +1,29 @@
+# Python & virtualenvs
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pip_cache/
+
+# Node / Vite
+ui/node_modules/
+ui/dist/
+.build_tmp/
+
+# PyInstaller build artifacts (keep releases on GitHub Releases)
+build/
+dist/
+.pyi_tmp/
+
+# Runtime user data, encrypted vaults & test artifacts
+_blinkmaster_data/
+dist/BlinkMaster/_blinkmaster_data/
+*.jsonl
+*.bak
+runtime_endpoint.json
+models_config.json
+secrets.dpapi.json
+*.dpapi.json
+.env
+.env.*
+selftest_report.json

@@ -1,0 +1,42 @@
+# BlinkMaster (点灯大师) Python 3.13+ dependencies
+fastapi>=0.115
+uvicorn>=0.34
+websockets>=13
+pydantic>=2.9
+httpx>=0.27
+openai>=1.50
+mcp>=1.0
+fastmcp>=2.0
+PyYAML>=6.0
+
+# Embedded serial, build, flash & debug
+pyserial>=3.5
+pyelftools>=0.31
+intelhex>=2.3
+cmsis-svd>=0.6
+pyocd>=0.36
+esptool>=4.8
+cmake>=3.28
+ninja>=1.11
+
+# Telemetry quantitative analysis & plotting
+numpy>=2.0
+scipy>=1.14
+matplotlib>=3.9
+Pillow>=11.0
+psutil>=6.0
+zstandard>=0.23
+
+# Code IDE (Keil XML, GBK encoding, AST outline, live watcher)
+watchfiles>=1.0
+lxml>=5.3
+charset-normalizer>=3.4
+tree-sitter>=0.24
+tree-sitter-c>=0.23
+tree-sitter-cpp>=0.23
+
+# Standalone desktop shell & EXE packaging
+pywebview>=5.3
+pyinstaller>=6.10
+pefile>=2024.8.26
+pywin32>=308

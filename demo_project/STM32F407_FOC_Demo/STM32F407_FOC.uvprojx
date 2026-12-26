@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
+<Project xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="project_projx.xsd">
+  <SchemaVersion>2.1</SchemaVersion>
+  <Header>### uVision Project, (C) Keil Software</Header>
+  <Targets>
+    <Target>
+      <TargetName>STM32F407VG_FOC</TargetName>
+      <ToolsetNumber>0x4</ToolsetNumber>
+      <ToolsetName>ARM-ADS</ToolsetName>
+      <TargetOption>
+        <TargetCommonOption>
+          <Device>STM32F407VGTx</Device>
+          <Vendor>STMicroelectronics</Vendor>
+          <Cpu>IRAM(0x20000000,0x20000) IROM(0x08000000,0x100000) CPUTYPE("Cortex-M4") FPU2 CLOCK(168000000)</Cpu>
+        </TargetCommonOption>
+      </TargetOption>
+      <Groups>
+        <Group>
+          <GroupName>Application/User</GroupName>
+          <Files>
+            <File>
+              <FileName>main.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\User\main.c</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>Control/PID</GroupName>
+          <Files>
+            <File>
+              <FileName>pid_motor.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Control\pid_motor.c</FilePath>
+            </File>
+            <File>
+              <FileName>pid_motor.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Control\pid_motor.h</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>Drivers/Hardware</GroupName>
+          <Files>
+            <File>
+              <FileName>STM32F407_FOC.ioc</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\STM32F407_FOC.ioc</FilePath>
+            </File>
+            <File>
+              <FileName>board_check.net</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Netlist\board_check.net</FilePath>
+            </File>
+          </Files>
+        </Group>
+      </Groups>
+    </Target>
+  </Targets>
+</Project>

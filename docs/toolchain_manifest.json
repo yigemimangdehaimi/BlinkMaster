@@ -1,0 +1,326 @@
+{
+  "app_name": "点灯大师",
+  "app_slug": "BlinkMaster",
+  "python": "D:\\AI_workspace\\杂七杂八\\04-AI工具与技能\\embedded-agent-runtime\\.venv\\Scripts\\python.exe",
+  "python_version": "3.13.16",
+  "local_stm32_toolchain": {
+    "arm_none_eabi_gcc": {
+      "ok": true,
+      "path": "D:\\ST\\STM32CubeIDE_1.15.1\\STM32CubeIDE\\plugins\\com.st.stm32cube.ide.mcu.externaltools.gnu-tools-for-stm32.12.3.rel1.win32_1.0.100.202403111256\\tools\\bin\\arm-none-eabi-gcc.exe",
+      "version": "arm-none-eabi-gcc.exe (GNU Tools for STM32 12.3.rel1.20240306-1730) 12.3.1 20230626"
+    },
+    "arm_none_eabi_addr2line": {
+      "ok": true,
+      "path": "D:\\ST\\STM32CubeIDE_1.15.1\\STM32CubeIDE\\plugins\\com.st.stm32cube.ide.mcu.externaltools.gnu-tools-for-stm32.12.3.rel1.win32_1.0.100.202403111256\\tools\\bin\\arm-none-eabi-addr2line.exe",
+      "version": "GNU addr2line (GNU Tools for STM32 12.3.rel1.20240306-1730) 2.40.0.20230627"
+    },
+    "arm_none_eabi_gdb": {
+      "ok": true,
+      "path": "D:\\ST\\STM32CubeIDE_1.15.1\\STM32CubeIDE\\plugins\\com.st.stm32cube.ide.mcu.externaltools.gnu-tools-for-stm32.12.3.rel1.win32_1.0.100.202403111256\\tools\\bin\\arm-none-eabi-gdb.exe",
+      "version": "GNU gdb (GNU Tools for STM32 12.3.rel1.20240306-1730) 13.2.90.20230627-git"
+    },
+    "st_make": {
+      "ok": true,
+      "path": "D:\\ST\\STM32CubeIDE_1.15.1\\STM32CubeIDE\\plugins\\com.st.stm32cube.ide.mcu.externaltools.make.win32_2.1.300.202402091052\\tools\\bin\\make.exe",
+      "version": "GNU Make 4.4.1_st_20231030-1220"
+    },
+    "openocd": {
+      "ok": true,
+      "path": "D:\\ST\\STM32CubeIDE_1.15.1\\STM32CubeIDE\\plugins\\com.st.stm32cube.ide.mcu.externaltools.openocd.win32_2.3.100.202312181736\\tools\\bin\\openocd.exe",
+      "version": "Open On-Chip Debugger 0.12.0-00029-gf77e7cb03 (2023-12-15-13:25) [https://github.com/STMicroelectronics/OpenOCD]"
+    },
+    "stm32_programmer_cli": {
+      "ok": true,
+      "path": "D:\\ST\\STM32CubeIDE_1.15.1\\STM32CubeIDE\\plugins\\com.st.stm32cube.ide.mcu.externaltools.cubeprogrammer.win32_2.1.201.202404072231\\tools\\bin\\STM32_Programmer_CLI.exe",
+      "version": "STM32CubeProgrammer v2.16.0"
+    }
+  },
+  "local_eda_apps": {
+    "jlceda_pro": {
+      "ok": true,
+      "path": "C:\\Users\\31669\\AppData\\Local\\lceda-pro"
+    },
+    "altium_designer": {
+      "ok": true,
+      "path": "D:\\Altium Designer"
+    }
+  },
+  "bundled_clis": {
+    "cmake": {
+      "ok": true,
+      "path": "D:\\AI_workspace\\杂七杂八\\04-AI工具与技能\\embedded-agent-runtime\\.venv\\Scripts\\cmake.exe",
+      "version": "cmake version 4.5.1"
+    },
+    "ninja": {
+      "ok": true,
+      "path": "D:\\AI_workspace\\杂七杂八\\04-AI工具与技能\\embedded-agent-runtime\\.venv\\Scripts\\ninja.exe",
+      "version": "1.13.2.git.kitware.jobserver-pipe-1"
+    },
+    "pyocd": {
+      "ok": true,
+      "path": "D:\\AI_workspace\\杂七杂八\\04-AI工具与技能\\embedded-agent-runtime\\.venv\\Scripts\\pyocd.exe",
+      "version": "0.47.0"
+    },
+    "esptool": {
+      "ok": true,
+      "path": "D:\\AI_workspace\\杂七杂八\\04-AI工具与技能\\embedded-agent-runtime\\.venv\\Scripts\\esptool.exe",
+      "version": "esptool v5.7.0"
+    },
+    "ngspice": {
+      "ok": true,
+      "path": "D:\\AI_workspace\\杂七杂八\\04-AI工具与技能\\BlinkMaster\\toolchains\\ngspice\\bin\\ngspice_con.exe",
+      "version": "** ngspice-47 : Circuit level simulation program | libngspice-0.dll=OK",
+      "libngspice_dll": "D:\\AI_workspace\\杂七杂八\\04-AI工具与技能\\BlinkMaster\\toolchains\\ngspice\\bin\\libngspice-0.dll",
+      "libngspice_dll_ok": true
+    }
+  },
+  "python_modules": {
+    "serial": {
+      "ok": true,
+      "version": "3.5"
+    },
+    "elftools": {
+      "ok": true,
+      "version": "0.33"
+    },
+    "intelhex": {
+      "ok": true,
+      "version": "2.3.0"
+    },
+    "cmsis_svd": {
+      "ok": true,
+      "version": "0.6"
+    },
+    "pyocd": {
+      "ok": true,
+      "version": "0.47.0"
+    },
+    "usb": {
+      "ok": true,
+      "version": "1.3.1"
+    },
+    "libusb_package": {
+      "ok": true,
+      "version": "1.0.30.1"
+    },
+    "hid": {
+      "ok": true,
+      "version": "0.16.0"
+    },
+    "pylink": {
+      "ok": true,
+      "version": "2.1.2"
+    },
+    "yaml": {
+      "ok": true,
+      "version": "6.0.5"
+    },
+    "zstandard": {
+      "ok": true,
+      "version": "0.26.0"
+    },
+    "PIL": {
+      "ok": true,
+      "version": "13.0.0"
+    },
+    "psutil": {
+      "ok": true,
+      "version": "7.2.2"
+    },
+    "watchfiles": {
+      "ok": true,
+      "version": "1.3.0"
+    },
+    "lxml": {
+      "ok": true,
+      "version": "6.2.1"
+    },
+    "charset_normalizer": {
+      "ok": true,
+      "version": "3.5.3"
+    },
+    "tree_sitter": {
+      "ok": true,
+      "version": "0.27.0"
+    },
+    "tree_sitter_c": {
+      "ok": true,
+      "version": "0.24.2"
+    },
+    "tree_sitter_cpp": {
+      "ok": true,
+      "version": "0.23.4"
+    },
+    "numpy": {
+      "ok": true,
+      "version": "2.5.5"
+    },
+    "scipy": {
+      "ok": true,
+      "version": "1.18.1"
+    },
+    "matplotlib": {
+      "ok": true,
+      "version": "3.11.2"
+    },
+    "fastapi": {
+      "ok": true,
+      "version": "0.168.4"
+    },
+    "uvicorn": {
+      "ok": true,
+      "version": "0.58.0"
+    },
+    "websockets": {
+      "ok": true,
+      "version": "17.4"
+    },
+    "pydantic": {
+      "ok": true,
+      "version": "2.14.4"
+    },
+    "httpx": {
+      "ok": true,
+      "version": "0.29.0"
+    },
+    "openai": {
+      "ok": true,
+      "version": "3.76.1"
+    },
+    "litellm": {
+      "ok": true,
+      "version": "1.115.1"
+    },
+    "langgraph": {
+      "ok": true,
+      "version": "1.3.6"
+    },
+    "mcp": {
+      "ok": true,
+      "version": "2.4.1"
+    },
+    "fastmcp": {
+      "ok": true,
+      "version": "4.2.11"
+    },
+    "webview": {
+      "ok": true,
+      "version": "6.2.1"
+    },
+    "PyInstaller": {
+      "ok": true,
+      "version": "6.22.3"
+    },
+    "pefile": {
+      "ok": true,
+      "version": "2024.8.26"
+    },
+    "win32api": {
+      "ok": true,
+      "version": "312"
+    }
+  },
+  "desktop_build_and_packaging": {
+    "node_js": {
+      "ok": true,
+      "path": "C:\\Program Files\\nodejs\\node.exe",
+      "version": "v26.13.0"
+    },
+    "npm_cli": {
+      "ok": true,
+      "path": "C:\\Program Files\\nodejs\\npm.cmd",
+      "version": "11.20.0"
+    },
+    "portable_git": {
+      "ok": true,
+      "path": "C:\\Users\\31669\\AppData\\Local\\Programs\\PortableGit\\cmd\\git.exe",
+      "version": "git version 2.56.0.windows.4"
+    },
+    "edge_webview2_runtime": {
+      "ok": true,
+      "path": "C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application\\159.0.4402.78\\msedgewebview2.exe",
+      "version": "159.0.4402.78"
+    },
+    "pyinstaller_cli": {
+      "ok": true,
+      "path": "D:\\AI_workspace\\杂七杂八\\04-AI工具与技能\\embedded-agent-runtime\\.venv\\Scripts\\pyinstaller.exe",
+      "version": "6.22.3"
+    },
+    "pyinstaller_versioninfo": {
+      "ok": true,
+      "path": "D:\\AI_workspace\\杂七杂八\\04-AI工具与技能\\embedded-agent-runtime\\.venv\\Lib\\site-packages\\PyInstaller\\utils\\win32\\versioninfo.py",
+      "version": "VSVersionInfo available"
+    },
+    "webview2_loader_dlls": {
+      "ok": true,
+      "path": "D:\\AI_workspace\\杂七杂八\\04-AI工具与技能\\embedded-agent-runtime\\.venv\\Lib\\site-packages\\webview\\lib",
+      "version": "3/3 DLL sets in D:\\AI_workspace\\杂七杂八\\04-AI工具与技能\\embedded-agent-runtime\\.venv\\Lib\\site-packages\\webview\\lib",
+      "found": {
+        "Microsoft.Web.WebView2.Core.dll": [
+          "Microsoft.Web.WebView2.Core.dll"
+        ],
+        "Microsoft.Web.WebView2.WinForms.dll": [
+          "Microsoft.Web.WebView2.WinForms.dll"
+        ],
+        "WebView2Loader.dll": [
+          "runtimes\\win-x86\\native\\WebView2Loader.dll",
+          "runtimes\\win-x64\\native\\WebView2Loader.dll",
+          "runtimes\\win-arm64\\native\\WebView2Loader.dll"
+        ]
+      },
+      "missing": []
+    },
+    "libusb_native_dll": {
+      "ok": true,
+      "path": "D:\\AI_workspace\\杂七杂八\\04-AI工具与技能\\embedded-agent-runtime\\.venv\\Lib\\site-packages\\libusb_package\\libusb-1.0.dll",
+      "version": "libusb-1.0.dll"
+    },
+    "pillow_ico_builder": {
+      "ok": true,
+      "path": "D:\\AI_workspace\\杂七杂八\\04-AI工具与技能\\embedded-agent-runtime\\.venv\\Lib\\site-packages\\PIL\\IcoImagePlugin.py",
+      "version": "Pillow 13.0.0 (ICO ready)"
+    }
+  },
+  "optional_installer_tools": {
+    "clangd_lsp": {
+      "ok": false,
+      "path": null,
+      "version": "NOT INSTALLED",
+      "note": "Optional Pro C/C++ LSP server (downloadable via Toolchain Manager; tree-sitter-c/cpp provides built-in zero-config symbol navigation)"
+    },
+    "inno_setup_iscc": {
+      "ok": false,
+      "path": null,
+      "version": "NOT INSTALLED",
+      "note": "Optional: only needed to compile Setup Wizard .exe (Portable .zip works natively)"
+    },
+    "nsis_makensis": {
+      "ok": false,
+      "path": null,
+      "version": "NOT INSTALLED",
+      "note": "Optional alternative to Inno Setup"
+    },
+    "upx_packer": {
+      "ok": false,
+      "path": null,
+      "version": "NOT INSTALLED (intentionally skipped for AV safety)",
+      "note": "Not recommended with PyInstaller DLL bundles (Defender false positives & slower startup)"
+    },
+    "c_or_rust_compiler": {
+      "ok": false,
+      "path": null,
+      "version": "NOT INSTALLED (not needed for PyInstaller + pywebview)",
+      "note": "Not required for PyInstaller + pywebview (only needed if switching to Tauri/Nuitka)"
+    }
+  },
+  "all_required_ok": true,
+  "all_ok": true,
+  "missing": [],
+  "optional_missing": [
+    "clangd_lsp",
+    "inno_setup_iscc",
+    "nsis_makensis",
+    "upx_packer",
+    "c_or_rust_compiler"
+  ]
+}
