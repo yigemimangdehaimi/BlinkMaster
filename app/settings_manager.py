@@ -9,6 +9,7 @@ import copy
 import json
 from typing import Any
 
+from app.contracts import validate_settings_dict
 from app.paths import CONFIG_DIR
 
 SETTINGS_FILE = CONFIG_DIR / "settings.json"
@@ -184,7 +185,7 @@ def _normalize_settings(raw: dict[str, Any]) -> dict[str, Any]:
         tc[k] = str(tc.get(k) or "").strip()
     tc["mcpPreferredPort"] = _clamp_int(tc.get("mcpPreferredPort"), 18666, 1024, 65535)
 
-    return _strip_secrets(s)
+    return validate_settings_dict(_strip_secrets(s))
 
 
 class SettingsManager:

@@ -105,6 +105,7 @@ hiddenimports = (
         "webview.platforms.edgechromium",
         "webview.platforms.winforms",
     ]
+    + collect_submodules("app")
     + collect_submodules("tree_sitter_c")
     + collect_submodules("tree_sitter_cpp")
     + collect_submodules("scipy.signal")

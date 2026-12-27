@@ -15,9 +15,23 @@
 
 ```text
 BlinkMaster/
-├── app/                     # Python 后端微内核与桌面启动器 (main.py / server.py / settings_manager.py / code_ide.py / serial_hub.py / mcu_devops.py / sim_eda.py / eda_bridge.py / req_bom_advisor.py / orchestrator.py / secret_store.py / env_manager.py / paths.py)
-│   └── ai_bridge/           # AI 开放取数与量化分析层 (analyzer.py / tools_registry.py / mcp_protocol.py)
-├── ui/                      # Vite + React + 100% 离线 Monaco + uPlot 前端源码（构建产物在 ui/dist/）
+├── app/                     # 模块化 Python 后端微内核（每文件 ≤ 500 行 + Pydantic v2 契约 + 兼容门面）
+│   ├── main.py              # 极简桌面入口 / --mcp-stdio / --self-test 调度
+│   ├── server.py            # FastAPI 工厂、CORS 与离线 ui_dist 托管
+│   ├── core_container.py    # BlinkMasterCore 依赖注入容器
+│   ├── contracts.py         # Pydantic v2 强类型配置与 API 请求契约
+│   ├── settings_manager.py  # 统一 settings.json 持久化与密钥剥离护栏
+│   ├── routers/             # 5 个领域路由 (system_settings / ide_routes / serial_telemetry / mcu_eda_sim / ai_mcp_squad)
+│   ├── squad/               # 5 角色战队 (orchestrator / roles_and_skills / context_and_relay / autopilot / openai_loop)
+│   ├── ide/                 # 双模代码引擎 (engine / encoding_and_ast / patches_and_snapshots)
+│   ├── arch/                # 需求拆解与立创 BOM 选型 (advisor / lcsc_catalog)
+│   ├── mcu/                 # 编译/调试/SVD (service / elf_and_build / flash_and_watch / svd_catalog)
+│   ├── ai_bridge/           # 开放取数网关 (analyzer / tool_schemas / tools_registry / mcp_protocol)
+│   └── selftest/            # 13 项全链路自检包 (suite.py / arch_check.py 含 ≤ 500 行门禁)
+├── ui/src/                  # 模块化 Vite + React + 100% 离线 Monaco + uPlot 前端（每文件 ≤ 500 行）
+│   ├── api/client.ts        # 强类型 REST API 客户端封装
+│   ├── hooks/               # useWorkbenchLayout.ts（Sash 拖拽、布局记忆与全局快捷键）
+│   └── components/          # 拆分后的 settings/ · sidebar/ · cockpit/ · workbench/ 子目录与编辑器/示波器组件
 ├── toolchains/ngspice/      # 随工程内嵌的便携式 ngspice-47（18 个 DLL + 7 个 XSPICE .cm + spinit）
 ├── skills/                  # 默认随包内置嵌入式 SKILL.md 技能包（4 个）
 ├── demo_project/            # STM32F407_FOC_Demo（含真实 GBK 编码 User/main.c、.uvprojx、.ioc、缺陷网表）
@@ -25,7 +39,7 @@ BlinkMaster/
 ├── packaging/               # BlinkMaster.spec / version_info.txt / generate_icon.py / build_release.ps1
 ├── scripts/                 # env_doctor.py / bootstrap_toolchains.py / setup_dev_env.ps1
 ├── docs/                    # 设计蓝图、早期初稿、交接指南、toolchain_manifest.json
-├── dist/BlinkMaster/        # 已打包独立运行目录（含 点灯大师.exe，25.01 MB；总计 246.90 MB）
+├── dist/BlinkMaster/        # 已打包独立运行目录（含 点灯大师.exe，25.03 MB；总计 246.91 MB）
 ├── 启动点灯大师.cmd          # 一键启动已打包 EXE
 ├── 启动开发模式.cmd          # 一键启动开发态 app/main.py
 └── requirements.txt         # Python 依赖清单
@@ -53,9 +67,9 @@ BlinkMaster/
    - **每推进并自检通过一项功能或子里程碑**（确认 `git status` 无密钥、`*.dpapi.json`、`dist/`、`ui/dist/` 大体积产物混入，且 `--self-test` 通过后），**必须立即执行 `git add .` + `git commit -m "..."`，随后运行 `& "d:\AI_workspace\BlinkMaster\embedded-agent-runtime\.venv\Scripts\python.exe" scripts\github_sync.py` 推送至 GitHub（`origin main`）完成远端备份**，严禁积压多个功能不上传。
    - 同步脚本通过官方 GitHub CLI API（`C:\Users\31669\.gemini\config\plugins\github\skills\github\scripts\gh.cmd api`）直传 Git Data，免去 Windows `schannel` 吊销报错与凭据弹窗；本仓库作者身份：`yigemimangdehaimi <139201864+yigemimangdehaimi@users.noreply.github.com>`（严禁在命令行打印 `GH_TOKEN` 或 `gh auth token`）。
 
-## 4. 当前状态与下一步（M1–M5.5 已全通，仅剩 M6 发行安装器）
+## 4. 当前状态与下一步（M1–M5.6 已全通，仅剩 M6 发行安装器）
 
-- **已完成并验证通过（`点灯大师.exe --self-test` 退出码 `0`，12/12 `all_ok: true`，15 个 MCP 工具，零外部 CDN；GitHub Release `v1.5.0` 已发布）**：
+- **已完成并验证通过（`点灯大师.exe --self-test` 退出码 `0`，13/13 `all_ok: true`，15 个 MCP 工具，全仓 70 个源码文件均 ≤ 500 行，零外部 CDN；GitHub `v1.5.5` Release 已发布）**：
   - **M1**：离线 VS Code 工作台、Keil `.uvprojx` + `GBK` + `tree-sitter-c` 符号解析、`SIM-STM32-FOC` + `SciPy` 抓数分析出图、`/mcp`、`libngspice-0.dll` 瞬态仿真 + 嘉立创 `7628` 阻抗 + `.ioc` 网表审查、PyInstaller 独立 EXE 打包。
   - **M2**：多轮 OpenAI `tool_calls` SSE 流式闭环、5 角色独立模型、`win32cred` + `DPAPI` 双层加密凭据库、`HardwareBlackboard`、`@` 引用、`MCP resources/prompts`、实验护栏与 `.bak` 快照回滚。
   - **M2.5**：对标 `microsoft/vscode` 的可拖拽 `Sash` 分屏与折叠持久化、`QuickInput`（`Ctrl+P` / `@` / `>` 命令面板）、集成 PowerShell 终端、打开任意本地工程目录、多文件 `Working Set` 审批、Monaco GCC 波浪线；修复 `SKIP_DIRS` 误匹配绝对路径 `dist/` 的隐藏问题。
@@ -63,5 +77,6 @@ BlinkMaster/
   - **M4**：VS Code `Run & Debug` 侧边栏（`pyelftools` `.elf` 符号与 Flash/RAM 内存条、`flash_lock()` 分步烧录进度条、`pyOCD`/虚拟目标无停机 `Live Watch` 采样与在线改参、`CMSIS-SVD` 中文位域解码器，新增 `mcu_live_watch` / `mcu_inspect_svd`）。
   - **M5**：外部 EDA 实时双向桥 — `eda_plugins/jlceda_bridge/`（自动打包 `.eext` + `/ws/eda/jlceda` WebSocket JSON-RPC 网关）+ `eda_plugins/altium_bridge/`（`X2.exe -RScriptingSystem:RunScript` 进程桥与定制 `.pas` 生成）+ `libngspice-0.dll` 批量阻容 Sweep 暗黑对比图（新增 `sim_run_spice_sweep` / `eda_external_bridge`，总计 **15 个 MCP 工具**）。
   - **M5.5（统一 VS Code 设置中心与工作台 UI 优化）**：对标 `microsoft/vscode` `settingsEditor2.ts`，新增 `app/settings_manager.py`（`settings.json` 持久化、零明文密钥剥离护栏、自定义 `user_skills` `SKILL.md` 增删、中转站 `/models` 探针与模型发现、单遍 `os.walk` 工具链加速扫描）与 `ui/src/components/SettingsEditorPane.tsx`（左侧 `tocTree` 分类、实时搜索与 `@modified`、离线 Monaco JSON 切换、中转站预设与 5 角色独立模型/提示词矩阵）；活动栏底部管理齿轮、`Ctrl+,`、Monaco 面包屑符号导航、实时选项同步、右侧驾驶舱精简联动及状态栏快捷跳转。
+  - **M5.6（全量模块化架构拆解与 Pydantic v2 强类型契约加固）**：将原 1,131 行 `SettingsEditorPane.tsx`、1,066 行 `orchestrator.py`、917 行 `App.tsx`、858 行 `mcu_devops.py`、616 行 `main.py`、575 行 `code_ide.py`、535 行 `req_bom_advisor.py`、527 行 `LeftSidebar.tsx`、517 行 `RightAgentCockpit.tsx` 与 504 行 `server.py` 全部拆解为职责单一的领域子包（`app/routers/`、`app/squad/`、`app/ide/`、`app/arch/`、`app/mcu/`、`app/selftest/`、`app/core_container.py`、`app/contracts.py`、`ui/src/api/`、`ui/src/hooks/`、`ui/src/components/{settings,sidebar,cockpit,workbench}/`），保留原有顶层模块兼容门面；全仓 `70` 个源码文件单文件最大物理行数降至 **`464` 行**（`ui/src/App.tsx`），并在 `app/selftest/arch_check.py` 中固化为自动化第 **13** 项自检门禁。
 - **下一步优先级（详见 `docs/04-点灯大师_软硬协同与需求选型架构升级计划_v3.0.md` 与 `docs/03-工程交接与后续开发指南_Handoff.md`）**：
   1. **M6（依赖管家下载中心与双形态发布）**：流式下载 + SHA-256 校验解压（`arm-gnu-toolchain`、`openocd`、`clangd`、`stm32-svd-pack`）与绿色版 `.zip` / Inno Setup 安装器 / GitHub Release。

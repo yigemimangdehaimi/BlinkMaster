@@ -1,6 +1,6 @@
 # 工程交接与后续开发指南（Handoff）
 
-> 更新日期：2026-12-26｜当前里程碑：**v1.5.5（M1–M5.5 全通 + 12/12 自检验证通过，15 个 MCP 工具｜GitHub `v1.5.0` Release 已发布）**
+> 更新日期：2026-12-27｜当前里程碑：**v1.5.6（M1–M5.6 全通 + 模块化子包与 Pydantic v2 契约加固 + ≤500 行门禁，13/13 自检通过，15 个 MCP 工具）**
 > 开源备份仓库：`https://github.com/yigemimangdehaimi/BlinkMaster`（`main` 分支，MIT 协议｜**铁律：每完成并自检通过一项功能立即 `git add .` + `git commit` + 运行 `scripts\github_sync.py` 同步推送至 GitHub**）
 
 ## 一、核心模块清单
@@ -53,6 +53,7 @@
 - [x] **M4（软件侧：编译诊断 + 烧录 + `Run & Debug`）**：已完成 `pyelftools` `.elf`/`.map` Flash/RAM 解析与内存条、`flash_lock()` 分步烧录进度条、`pyOCD`/虚拟目标无停机 `Live Watch` 读写、`CMSIS-SVD` 中文位域解码（内置 + 本地 `STM32F407.svd`）及 `Run & Debug` 侧边栏（新增 `mcu_live_watch`、`mcu_inspect_svd`）。
 - [x] **M5（硬件侧：外部嘉立创 EDA Pro & Altium Designer 实时桥）**：已完成 `eda_plugins/jlceda_bridge/`（自动打包 `.eext` + `/ws/eda/jlceda` WebSocket JSON-RPC 网关）、`eda_plugins/altium_bridge/`（`X2.exe -RScriptingSystem:RunScript` 进程桥与定制 `.pas` 生成）、`app/eda_bridge.py` 及 `libngspice-0.dll` 批量阻容 `Sweep` 暗黑对比图（新增 `sim_run_spice_sweep`、`eda_external_bridge`，总计 **15 工具**）；独立 EXE 11/11 `--self-test` 已通过。
 - [x] **M5.5（统一 VS Code 设置中心与工作台 UI 优化）**：已完成 `app/settings_manager.py`、`SettingsEditorPane.tsx`（GUI + 离线 Monaco JSON 双模、中转站 `/models` 探针与自定义 `SKILL.md` 管理）、`MonacoEditorPane.tsx` 面包屑符号导航与实时配置同步、`RightAgentCockpit` 精简联动、状态栏快捷跳转，并将 `env_manager.py` 工具链探测优化为单遍 `os.walk`（补齐 `stdin=DEVNULL`）；12/12 `--self-test` 已通过。
+- [x] **M5.6（全量模块化架构拆解与 Pydantic v2 强类型契约）**：已完成前后端全部超长文件拆解（`app/contracts.py`、`app/core_container.py`、`app/routers/`、`app/squad/`、`app/ide/`、`app/arch/`、`app/mcu/`、`app/selftest/`、`app/ai_bridge/tool_schemas.py`、`ui/src/api/client.ts`、`ui/src/hooks/useWorkbenchLayout.ts`、`ui/src/components/{settings,sidebar,cockpit,workbench}/`），全仓 70 个 `.py`/`.ts`/`.tsx` 文件最大物理行数 `464` 行（门禁 `≤ 500` 行），通过 **13/13** 自检。
 - [ ] **M6（依赖管家下载中心与双形态发布）**：在 `env_manager.py` 中实现带进度条与 SHA-256 校验的便携工具链下载器（`arm-gnu-toolchain`、`openocd`、`clangd`、`stm32-svd-pack`）；编写 `packaging/installer.iss`（Inno Setup 6），产出绿色便携版 `.zip` 并发布 GitHub Release。
 
 ## 四、验收命令
