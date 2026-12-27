@@ -56,6 +56,24 @@ async function handleRpc(req: any): Promise<void> {
     } else if (method === 'run_drc') {
       const report = await eda.pcb_Drc.check(true, false, true);
       result = { ok: true, drc: report };
+    } else if (method === 'search_device') {
+      const kw = String(params?.keyword || '').trim();
+      const limit = Number(params?.limit || 20);
+      const isLcsc = /^C\d+$/i.test(kw);
+      const hits = isLcsc
+        ? await eda.lib_Device.searchByProperties({ supplierId: kw.toUpperCase() }, undefined, undefined, undefined, limit, 1)
+        : await eda.lib_Device.search(kw, undefined, undefined, undefined, limit, 1);
+      const items = Array.isArray(hits)
+        ? hits.slice(0, limit).map((h: any) => ({
+            uuid: h?.uuid || '',
+            name: h?.name || h?.title || kw,
+            supplierId: h?.supplierId || h?.lcsc || '',
+            manufacturer: h?.manufacturer || h?.brand || '',
+            footprint: h?.footprintName || h?.footprint?.name || '',
+            classification: h?.classification || '',
+          }))
+        : [];
+      result = { ok: true, count: items.length, items };
     } else {
       throw new Error(`Unsupported BlinkMaster RPC method: ${method}`);
     }

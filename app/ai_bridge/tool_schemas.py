@@ -1,4 +1,4 @@
-"""JSON schemas and human-readable output summarizers for all 15 BlinkMaster AI/MCP tools."""
+"""JSON schemas and human-readable output summarizers for all 16 BlinkMaster AI/MCP tools."""
 from __future__ import annotations
 
 from typing import Any
@@ -51,6 +51,8 @@ def summarize_tool_output(name: str, res: dict[str, Any]) -> str:
         return f"扫参 {len(res.get('runs', []))} 组，最优 {res.get('sweep_param')}={res.get('recommended_value')}"
     if name == "eda_external_bridge":
         return f"{res.get('mode', res.get('action', 'status'))} (live={res.get('live_connected', res.get('dispatched_live', False))})"
+    if name == "lcsc_search_components":
+        return f"立创搜索命中 {res.get('count', 0)}/{res.get('total', 0)} 款 ({'实时在线' if res.get('online') else '离线缓存'})"
     return "执行完成"
 
 
@@ -70,4 +72,5 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {"name": "mcu_inspect_svd", "description": "使用 CMSIS-SVD 将 MCU 外设寄存器十六进制值解码为可读的中文位域清单（支持 SCB/TIM1/USART1/ADC1/CAN1/I2C1 及本地 STM32F407.svd）。", "inputSchema": {"type": "object", "properties": {"peripheral": {"type": "string", "default": "SCB"}, "register": {"type": "string"}, "hex_value": {"type": "string", "default": "0x00008200"}}}},
     {"name": "sim_run_spice_sweep", "description": "批量调用 libngspice-0.dll 执行阻容/电感参数扫描（Sweep），自动选出超调与纹波最优值并输出暗黑多曲线对比图。", "inputSchema": {"type": "object", "properties": {"circuit": {"type": "string", "enum": ["rc_step", "buck_lc"], "default": "buck_lc"}, "sweep_param": {"type": "string", "enum": ["r_ohm", "c_uf", "l_uh"], "default": "c_uf"}, "values": {"type": "array", "items": {"type": "number"}}, "r_ohm": {"type": "number", "default": 12.0}, "c_uf": {"type": "number", "default": 4.7}, "l_uh": {"type": "number", "default": 10.0}}}},
     {"name": "eda_external_bridge", "description": "双向桥接外部嘉立创 EDA 专业版 (.eext WebSocket) 与 Altium Designer (X2.exe RunScript)，执行选型 BOM 推入、实时网表回传、DRC 或阻抗规则脚本同步。", "inputSchema": {"type": "object", "properties": {"target": {"type": "string", "enum": ["status", "jlceda", "altium"], "default": "status"}, "action": {"type": "string", "enum": ["status", "push_bom", "get_netlist", "run_drc", "apply_stackup_rules", "highlight_nets"], "default": "push_bom"}, "execute_live": {"type": "boolean", "default": False}}}},
+    {"name": "lcsc_search_components", "description": "实时调用立创商城 (szlcsc.com) 与嘉立创 SMT 元器件库搜索与多维筛选接口，支持按关键词/型号/中文参数、基础库/扩展库、封装、品牌、现货库存门槛与价格排序检索 50万+ 真实 C 编号器件、人民币阶梯价、实时库存与数据手册。", "inputSchema": {"type": "object", "properties": {"query": {"type": "string", "description": "型号、C编号或中文参数关键词，例如 STM32G431 / 降压 36V 3A / SHT30"}, "library_type": {"type": "string", "enum": ["all", "basic", "preferred", "extended"], "default": "all"}, "package": {"type": "string", "description": "可选：封装筛选，如 0402 / SOT-23-5 / LQFP-48"}, "brand": {"type": "string", "description": "可选：品牌筛选"}, "in_stock_only": {"type": "boolean", "default": True}, "min_stock": {"type": "integer", "default": 0}, "sort_by": {"type": "string", "enum": ["relevance", "stock_desc", "price_asc", "price_desc"], "default": "relevance"}, "page_size": {"type": "integer", "default": 20}, "source": {"type": "string", "enum": ["auto", "lceda_cn", "jlcpcb_smt", "jlceda_bridge"], "default": "auto"}}, "required": ["query"]}},
 ]

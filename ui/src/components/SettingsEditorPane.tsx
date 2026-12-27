@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import * as monaco from 'monaco-editor'
 import { Code2, Lock, RotateCcw, Search } from 'lucide-react'
-import { AppSettings, SettingsSectionId, SkillDetailItem } from '../../types'
+import { AppSettings, SettingsSectionId, SkillDetailItem } from '../types'
 import { AiModelsSection } from './settings/AiModelsSection'
 import { AiSkillsMcpSection } from './settings/AiSkillsMcpSection'
 import { IdeHardwareSections } from './settings/IdeHardwareSections'

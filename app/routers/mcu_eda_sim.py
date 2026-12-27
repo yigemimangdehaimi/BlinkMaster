@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 
+from app.arch import refine_spec, refresh_bom_live, search_lcsc_live
 from app.core_container import BlinkMasterCore
 from app.sim_eda import JLC_STACKUPS, calc_jlc_stackup_impedance, run_spice_transient
 
@@ -95,14 +96,86 @@ def create_mcu_eda_sim_router(c: BlinkMasterCore) -> APIRouter:
         return c.tools.call_tool("eda_audit_ioc_netlist", {})
 
     @router.get("/api/v1/arch/catalog")
-    def arch_catalog(q: str = "", category: str | None = None, basic_only: bool = False) -> dict[str, Any]:
+    async def arch_catalog(q: str = "", category: str | None = None, basic_only: bool = False, live: bool = False) -> dict[str, Any]:
+        if live:
+            res = await asyncio.to_thread(
+                search_lcsc_live,
+                query=q,
+                category=category or "",
+                library_type="basic" if basic_only else "all",
+                in_stock_only=False,
+                eda_bridge=c.eda_bridge,
+            )
+            res["categories"] = c.advisor.category_labels()
+            return res
         items = c.advisor.search_catalog(query=q, category=category, basic_only=basic_only)
-        return {"ok": True, "count": len(items), "items": items}
+        return {"ok": True, "online": False, "source_used": "baseline_catalog", "count": len(items), "categories": c.advisor.category_labels(), "items": items}
+
+    @router.post("/api/v1/arch/lcsc/search")
+    async def arch_lcsc_search(req: Request) -> dict[str, Any]:
+        b = await req.json()
+        return await asyncio.to_thread(
+            search_lcsc_live,
+            query=str(b.get("query", "")),
+            library_type=str(b.get("library_type", "all")),
+            package=str(b.get("package", "")),
+            brand=str(b.get("brand", "")),
+            category=str(b.get("category", "")),
+            in_stock_only=bool(b.get("in_stock_only", True)),
+            min_stock=int(b.get("min_stock", 0) or 0),
+            smt_only=bool(b.get("smt_only", False)),
+            sort_by=str(b.get("sort_by", "relevance")),
+            page=int(b.get("page", 1) or 1),
+            page_size=int(b.get("page_size", 24) or 24),
+            source=str(b.get("source", "auto")),
+            eda_bridge=c.eda_bridge,
+            offline_only=bool(b.get("offline_only", False)),
+        )
+
+    @router.post("/api/v1/arch/bom/refresh_live")
+    async def arch_bom_refresh_live(req: Request) -> dict[str, Any]:
+        b = await req.json()
+        spec = b.get("spec")
+        if not isinstance(spec, dict) or not spec.get("bom_slots"):
+            return {"ok": False, "error": "缺少有效 bom_slots"}
+        live_res = await asyncio.to_thread(refresh_bom_live, spec.get("bom_slots", []), bool(b.get("offline_only", False)))
+        updated = dict(spec)
+        updated["bom_slots"] = live_res["bom_slots"]
+        updated["stock_alerts"] = live_res["stock_alerts"]
+        updated["live_enriched"] = live_res["online"]
+        recalc = c.advisor.recalculate_spec(updated)
+        return {
+            "ok": True,
+            "online": live_res["online"],
+            "refreshed_count": live_res["refreshed_count"],
+            "total_unique": live_res["total_unique"],
+            "stock_alerts": live_res["stock_alerts"],
+            "spec": recalc,
+        }
 
     @router.post("/api/v1/arch/decompose")
     async def arch_decompose(req: Request) -> dict[str, Any]:
         b = await req.json()
         return c.tools.call_tool("arch_decompose_and_select_bom", {"requirement": str(b.get("requirement", "")), **(b.get("constraints") or {})}, source="wizard")
+
+    @router.post("/api/v1/arch/refine")
+    async def arch_refine(req: Request) -> dict[str, Any]:
+        b = await req.json()
+        spec = b.get("spec")
+        if not isinstance(spec, dict) or not spec.get("bom_slots"):
+            spec = c.advisor.active_spec or c.advisor.decompose_requirement(str(b.get("instruction", "")))
+        instruction = str(b.get("instruction", "")).strip()
+        use_llm = bool(b.get("use_llm", True))
+        return await asyncio.to_thread(refine_spec, c.advisor, spec, instruction, c.squad, use_llm)
+
+    @router.post("/api/v1/arch/validate")
+    async def arch_validate(req: Request) -> dict[str, Any]:
+        b = await req.json()
+        spec = b.get("spec")
+        if not isinstance(spec, dict):
+            return {"ok": False, "error": "缺少有效 spec 对象"}
+        recalc = c.advisor.recalculate_spec(spec, selected_overrides=b.get("selected_overrides") or {})
+        return {"ok": True, "spec": recalc, "pin_audit": recalc["pin_audit"], "summary": recalc["summary"]}
 
     @router.post("/api/v1/arch/commit")
     async def arch_commit(req: Request) -> dict[str, Any]:

@@ -34,6 +34,26 @@
         result = { ok: true, netlist: (await eda.sch_Netlist.getNetlist()) || '' };
       } else if (method === 'run_drc') {
         result = { ok: true, drc: await eda.pcb_Drc.check(true, false, true) };
+      } else if (method === 'search_device') {
+        var kw = String(params.keyword || '').trim();
+        var limit = Number(params.limit || 20);
+        var isLcsc = /^C\d+$/i.test(kw);
+        var hits = isLcsc
+          ? await eda.lib_Device.searchByProperties({ supplierId: kw.toUpperCase() }, undefined, undefined, undefined, limit, 1)
+          : await eda.lib_Device.search(kw, undefined, undefined, undefined, limit, 1);
+        var items = Array.isArray(hits)
+          ? hits.slice(0, limit).map(function (h) {
+              return {
+                uuid: (h && h.uuid) || '',
+                name: (h && (h.name || h.title)) || kw,
+                supplierId: (h && (h.supplierId || h.lcsc)) || '',
+                manufacturer: (h && (h.manufacturer || h.brand)) || '',
+                footprint: (h && (h.footprintName || (h.footprint && h.footprint.name))) || '',
+                classification: (h && h.classification) || '',
+              };
+            })
+          : [];
+        result = { ok: true, count: items.length, items: items };
       } else {
         throw new Error('Unsupported RPC method: ' + method);
       }

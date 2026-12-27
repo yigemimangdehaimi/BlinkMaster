@@ -73,3 +73,26 @@ export const settingsApi = {
     apiPost('/api/v1/settings/ai/test_connection', { base_url: baseUrl, api_key: apiKey || undefined }),
   manageSkill: (payload: Record<string, unknown>) => apiPost('/api/v1/settings/skills', payload),
 }
+
+export const archApi = {
+  catalog: (q = '', category = '', basicOnly = false) => {
+    const qs = new URLSearchParams()
+    if (q) qs.set('q', q)
+    if (category) qs.set('category', category)
+    if (basicOnly) qs.set('basic_only', 'true')
+    const s = qs.toString()
+    return apiGet(`/api/v1/arch/catalog${s ? `?${s}` : ''}`)
+  },
+  decompose: (requirement: string, constraints?: Record<string, unknown>) =>
+    apiPost('/api/v1/arch/decompose', { requirement, constraints: constraints || {} }),
+  refine: (spec: Record<string, unknown>, instruction: string, useLlm = true) =>
+    apiPost('/api/v1/arch/refine', { spec, instruction, use_llm: useLlm }),
+  validate: (spec: Record<string, unknown>, selectedOverrides?: Record<string, string>) =>
+    apiPost('/api/v1/arch/validate', { spec, selected_overrides: selectedOverrides || {} }),
+  commit: (spec: Record<string, unknown>, selectedOverrides?: Record<string, string>) =>
+    apiPost('/api/v1/arch/commit', { spec, selected_overrides: selectedOverrides || {} }),
+  searchLcscLive: (params: Record<string, unknown>) =>
+    apiPost('/api/v1/arch/lcsc/search', params),
+  refreshBomLive: (spec: Record<string, unknown>, offlineOnly = false) =>
+    apiPost('/api/v1/arch/bom/refresh_live', { spec, offline_only: offlineOnly }),
+}

@@ -1,19 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Activity, AlertCircle, Terminal, TerminalSquare, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { ideApi, mcuApi, serialApi, settingsApi, simEdaApi } from './api/client'
 import { ActivityView, LeftSidebar } from './components/LeftSidebar'
 import { MonacoEditorPane } from './components/MonacoEditorPane'
-import { OscilloscopePane } from './components/OscilloscopePane'
 import { QuickCommandItem, QuickFileItem, QuickInputModal } from './components/QuickInputModal'
-import { RequirementWizardModal } from './components/RequirementWizardModal'
+import { RequirementWorkbenchPane } from './components/RequirementWorkbenchPane'
 import { RightAgentCockpit } from './components/RightAgentCockpit'
 import { SettingsEditorPane } from './components/SettingsEditorPane'
-import { TerminalPane } from './components/TerminalPane'
+import { BottomPanelPane } from './components/workbench/BottomPanelPane'
 import { ActivityBar, FolderPickerModal, PendingPatchesBar, WorkbenchStatusBar, WorkbenchTitleBar } from './components/workbench/WorkbenchChrome'
 import { DEFAULT_LAYOUT, useWorkbenchLayout } from './hooks/useWorkbenchLayout'
 import { AppSettings, CaptureResult, OpenTab, SerialLog, SerialSample, SettingsSectionId, SkillDetailItem, StagedPatch, WorkspaceData } from './types'
 
 const SETTINGS_TAB_PATH = '__settings__'
+const ARCH_TAB_PATH = '__arch_wizard__'
 
 export default function App() {
   const [activity, setActivity] = useState<ActivityView>('explorer')
@@ -42,7 +42,6 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null)
   const [quickOpen, setQuickOpen] = useState(false)
   const [quickPrefix, setQuickPrefix] = useState<'' | '@' | '>'>('')
-  const [wizardOpen, setWizardOpen] = useState(false)
   const [folderModal, setFolderModal] = useState<{ open: boolean; recent: string[]; input: string }>({ open: false, recent: [], input: '' })
   const samplesBuf = useRef<SerialSample[]>([])
   const scopeLimitRef = useRef(360)
@@ -64,12 +63,22 @@ export default function App() {
     setActivePath(SETTINGS_TAB_PATH)
   }, [])
 
+  const openArchWorkbench = useCallback(() => {
+    setActivePatch(null)
+    setTabs((prev) =>
+      prev.some((t) => t.path === ARCH_TAB_PATH)
+        ? prev
+        : [...prev, { path: ARCH_TAB_PATH, name: '📋 需求选型', encoding: 'utf-8', language: 'markdown', content: '', dirty: false, symbols: [] }],
+    )
+    setActivePath(ARCH_TAB_PATH)
+  }, [])
+
   const openQuickInput = useCallback((prefix: '' | '@' | '>') => {
     setQuickPrefix(prefix)
     setQuickOpen(true)
   }, [])
 
-  const { layout, setLayout, startSashDrag, resetLayout } = useWorkbenchLayout({ onOpenQuickInput: openQuickInput, onOpenSettings: openSettings })
+  const { layout, setLayout, startSashDrag, resetLayout } = useWorkbenchLayout({ onOpenQuickInput: openQuickInput, onOpenSettings: openSettings, onOpenArch: openArchWorkbench })
 
   const applySettingsResponse = (res: any) => {
     if (!res?.ok) return
@@ -172,9 +181,11 @@ export default function App() {
 
   const activeTab = tabs.find((t) => t.path === activePath) || null
   const isSettingsTabActive = !activePatch && activePath === SETTINGS_TAB_PATH
+  const isArchTabActive = !activePatch && activePath === ARCH_TAB_PATH
+  const isSpecialTab = isSettingsTabActive || isArchTabActive
 
   const saveActive = async () => {
-    if (!activeTab || activeTab.path === SETTINGS_TAB_PATH) return
+    if (!activeTab || activeTab.path === SETTINGS_TAB_PATH || activeTab.path === ARCH_TAB_PATH) return
     const r = await ideApi.saveFile(activeTab.path, activeTab.content, activeTab.encoding)
     if (r.ok) {
       setTabs((prev) => prev.map((t) => (t.path === activeTab.path ? { ...t, dirty: false, symbols: r.symbols || t.symbols } : t)))
@@ -221,7 +232,7 @@ export default function App() {
   }
 
   const handleRollbackSnapshot = async () => {
-    if (!activeTab || activeTab.path === SETTINGS_TAB_PATH) return
+    if (!activeTab || activeTab.path === SETTINGS_TAB_PATH || activeTab.path === ARCH_TAB_PATH) return
     const latest = (await ideApi.listSnapshots(activeTab.path))?.snapshots?.[0]
     if (!latest) return notify(`${activeTab.name} 暂无可用备份快照`)
     const restored = await ideApi.restoreSnapshot(latest.snapshot_id, activeTab.path)
@@ -266,7 +277,7 @@ export default function App() {
     { id: 'open_settings_ui', label: '首选项: 打开设置 (UI)', detail: '统一配置 IDE 与所有 AI / 多模型 / 技能参数', shortcut: 'Ctrl+,', action: () => openSettings('ai_models', false) },
     { id: 'open_settings_json', label: '首选项: 打开设置 (JSON)', detail: '使用离线 Monaco 编辑 settings.json', action: () => openSettings('editor', true) },
     { id: 'open_settings_ai', label: 'AI: 打开多模型中转站与五角色设置', detail: '测试连接、拉取模型列表与配置加密 API Key', action: () => openSettings('ai_models', false) },
-    { id: 'req_wizard', label: '立项: 打开需求拆解与元器件选型工作台', detail: '真实立创 C 编号 BOM + 引脚预算 + board_pinmux.h', action: () => setWizardOpen(true) },
+    { id: 'req_wizard', label: '立项: 打开需求拆解与元器件选型工作台', detail: '47种立创 C 编号 + 无冲突引脚规划 + board_pinmux.h', shortcut: 'Ctrl+Shift+A', action: openArchWorkbench },
     { id: 'open_folder', label: '打开本地工程文件夹…', detail: '切换 Keil / CubeIDE / CMake 工程', action: handleOpenProject },
     { id: 'build', label: 'MCU: 运行编译语法检查', detail: '解析 GCC 错误并渲染波浪线', action: () => { handleBuild() } },
     { id: 'fault', label: 'MCU: 解码最新 HardFault 并定位源码', action: () => { handleDecodeFault() } },
@@ -278,7 +289,7 @@ export default function App() {
     { id: 'show_mcp', label: 'AI: 打开 MCP 开放接口中心', action: () => { setLayout((l) => ({ ...l, showLeft: true })); setActivity('mcp') } },
     { id: 'show_spice', label: '硬件: 打开 SPICE 与嘉立创叠层面板', action: () => { setLayout((l) => ({ ...l, showLeft: true })); setActivity('eda_spice') } },
     { id: 'reset_layout', label: '视图: 重置工作台默认分屏尺寸', action: resetLayout },
-  ], [workspace, activeTab, openSettings, resetLayout])
+  ], [workspace, activeTab, openSettings, openArchWorkbench, resetLayout])
 
   const hardfaultLine = workspace?.hardfault_marker && activeTab && workspace.hardfault_marker.file === activeTab.path ? workspace.hardfault_marker.line : null
   const problemCount = (workspace?.hardfault_marker ? 1 : 0) + (workspace?.diagnostics?.length || 0)
@@ -291,7 +302,7 @@ export default function App() {
         toast={toast}
         isEstop={Boolean(serialStatus?.emergency_stopped)}
         onOpenProject={handleOpenProject}
-        onOpenWizard={() => setWizardOpen(true)}
+        onOpenWizard={openArchWorkbench}
         onOpenQuickSearch={() => openQuickInput('')}
         onOpenSettings={(s) => openSettings(s, false)}
         onResetEstop={async () => { setSerialStatus(await serialApi.resetEstop()); notify('已解除全局急停锁定') }}
@@ -303,7 +314,9 @@ export default function App() {
           activity={activity}
           showLeft={layout.showLeft}
           settingsActive={isSettingsTabActive}
+          archActive={isArchTabActive}
           onSelect={(id) => (activity === id && layout.showLeft ? setLayout((l) => ({ ...l, showLeft: false })) : (setActivity(id), setLayout((l) => ({ ...l, showLeft: true }))))}
+          onOpenArch={openArchWorkbench}
           onOpenSettings={() => openSettings('ai_models', false)}
         />
 
@@ -353,7 +366,12 @@ export default function App() {
           </div>
 
           <div className="flex-1 min-h-0 w-full overflow-hidden">
-            {isSettingsTabActive && appSettings && defaultSettings ? (
+            {isArchTabActive ? (
+              <RequirementWorkbenchPane
+                onCommitted={async ({ bom_path, patch }) => { await refreshWorkspace(); if (patch) setActivePatch(patch); notify(`已导出 ${bom_path} 并提交 User/board_pinmux.h 待审补丁`) }}
+                onNotify={notify}
+              />
+            ) : isSettingsTabActive && appSettings && defaultSettings ? (
               <SettingsEditorPane
                 settings={appSettings}
                 defaults={defaultSettings}
@@ -393,26 +411,23 @@ export default function App() {
           {layout.showBottom && (
             <>
               <div onPointerDown={(e) => startSashDrag('bottom', e)} onDoubleClick={() => setLayout((l) => ({ ...l, bottomH: DEFAULT_LAYOUT.bottomH }))} className="h-1 cursor-row-resize bg-transparent hover:bg-[#007acc] shrink-0" title="拖拽调整高度（双击复位）" />
-              <div style={{ height: layout.bottomH }} className="border-t border-[#333337] flex flex-col shrink-0 bg-[#181818]">
-                <div className="h-7 px-2 bg-[#252526] border-b border-[#333337] flex items-center gap-4 text-[11px] shrink-0">
-                  <button onClick={() => setBottomTab('scope')} className={`h-full flex items-center gap-1 border-b-2 ${bottomTab === 'scope' ? 'border-[#007acc] text-white' : 'border-transparent text-[#888]'}`}><Activity size={12} /> VOFA+ 实时示波器</button>
-                  <button onClick={() => setBottomTab('terminal')} className={`h-full flex items-center gap-1 border-b-2 ${bottomTab === 'terminal' ? 'border-[#007acc] text-white' : 'border-transparent text-[#888]'}`}><TerminalSquare size={12} /> 终端 Terminal</button>
-                  <button onClick={() => setBottomTab('serial')} className={`h-full flex items-center gap-1 border-b-2 ${bottomTab === 'serial' ? 'border-[#007acc] text-white' : 'border-transparent text-[#888]'}`}><Terminal size={12} /> 串口黑匣子 ({logs.length})</button>
-                  <button onClick={() => setBottomTab('problems')} className={`h-full flex items-center gap-1 border-b-2 ${bottomTab === 'problems' ? 'border-[#007acc] text-white' : 'border-transparent text-[#888]'}`}><AlertCircle size={12} /> 问题与故障 ({problemCount})</button>
-                </div>
-                <div className="flex-1 min-h-0 overflow-hidden">
-                  {bottomTab === 'scope' && <OscilloscopePane samples={samples} serialStatus={serialStatus} onCaptureAnalyze={handleCaptureAnalyze} onSendCmd={(cmd) => serialApi.send(cmd)} onEstop={async () => { setSerialStatus(await serialApi.estop()); notify('已触发全局急停') }} lastCapture={lastCapture} capturing={capturing} />}
-                  {bottomTab === 'terminal' && <TerminalPane workspaceRoot={workspace?.root || ''} onRunBuild={() => { handleBuild() }} />}
-                  {bottomTab === 'serial' && <div className="h-full overflow-y-auto p-2 font-mono text-[11px] space-y-0.5 bg-[#141416]">{logs.map((l, i) => <div key={i} className={l.level === 'error' ? 'text-rose-400' : l.level === 'ok' ? 'text-emerald-400' : l.level === 'tx' ? 'text-sky-400' : 'text-[#bbb]'}>{l.text}</div>)}</div>}
-                  {bottomTab === 'problems' && (
-                    <div className="h-full overflow-y-auto p-2 text-xs space-y-1.5">
-                      {workspace?.hardfault_marker && <div onClick={() => openFile(workspace.hardfault_marker!.file, workspace.hardfault_marker!.line)} className="p-2 rounded bg-rose-950/50 border border-rose-700/50 cursor-pointer hover:bg-rose-900/40"><div className="text-rose-300 font-semibold">[HardFault] {workspace.hardfault_marker.file}:{workspace.hardfault_marker.line}</div><div className="text-[#ddd] text-[11px]">{workspace.hardfault_marker.message}</div></div>}
-                      {(workspace?.diagnostics || []).map((d: any, i: number) => <div key={i} onClick={() => d.file && openFile(String(d.file).replace(/\\/g, '/'), Number(d.line) || 1)} className="p-1.5 rounded bg-[#23201b] border border-[#52462e] cursor-pointer hover:bg-[#2d2820]"><div className={d.severity === 'error' ? 'text-rose-300 font-medium' : 'text-amber-300 font-medium'}>[GCC {d.severity}] {d.file}:{d.line}:{d.col || 1}</div><div className="text-[#ccc] text-[11px]">{d.message}</div></div>)}
-                      {!problemCount && <div className="text-[#777] p-2">当前无未处理的编译报错或崩溃定位标记。</div>}
-                    </div>
-                  )}
-                </div>
-              </div>
+              <BottomPanelPane
+                height={layout.bottomH}
+                bottomTab={bottomTab}
+                onTabChange={setBottomTab}
+                samples={samples}
+                serialStatus={serialStatus}
+                logs={logs}
+                workspace={workspace}
+                lastCapture={lastCapture}
+                capturing={capturing}
+                problemCount={problemCount}
+                onCaptureAnalyze={handleCaptureAnalyze}
+                onSendCmd={async (cmd) => { await serialApi.send(cmd) }}
+                onEstop={async () => { setSerialStatus(await serialApi.estop()); notify('已触发全局急停') }}
+                onRunBuild={() => { handleBuild() }}
+                onOpenFile={openFile}
+              />
             </>
           )}
         </div>
@@ -423,8 +438,8 @@ export default function App() {
             <div style={{ width: layout.rightW }} className="shrink-0 min-h-0">
               <RightAgentCockpit
                 config={squadCfg}
-                activeFile={activeTab && activeTab.path !== SETTINGS_TAB_PATH ? activeTab.path : undefined}
-                activeCode={activeTab && activeTab.path !== SETTINGS_TAB_PATH ? activeTab.content : undefined}
+                activeFile={activeTab && !isSpecialTab ? activeTab.path : undefined}
+                activeCode={activeTab && !isSpecialTab ? activeTab.content : undefined}
                 serialStatus={serialStatus}
                 onOpenSettings={(sec) => openSettings(sec || 'ai_models', false)}
                 onOpenPatch={setActivePatch}
@@ -450,14 +465,13 @@ export default function App() {
         apiKeyConfigured={squadCfg?.api_key_configured}
         showBottom={layout.showBottom}
         cursor={cursor}
-        encoding={activeTab && activeTab.path !== SETTINGS_TAB_PATH ? activeTab.encoding : 'UTF-8'}
+        encoding={activeTab && !isSpecialTab ? activeTab.encoding : 'UTF-8'}
         ngspiceOk={envInfo?.ngspice?.ok}
         onOpenSettings={(s) => openSettings(s, false)}
         onToggleBottom={() => setLayout((l) => ({ ...l, showBottom: !l.showBottom }))}
       />
 
       <QuickInputModal open={quickOpen} initialPrefix={quickPrefix} files={allFiles} symbols={activeTab?.symbols || []} commands={commands} onClose={() => setQuickOpen(false)} onSelectFile={(p) => openFile(p)} onSelectSymbol={(ln) => setJumpLine({ line: ln, nonce: Date.now() })} onRunCommand={(cmd) => cmd.action()} />
-      <RequirementWizardModal open={wizardOpen} onClose={() => setWizardOpen(false)} onCommitted={async ({ bom_path, patch }) => { await refreshWorkspace(); if (patch) setActivePatch(patch); notify(`已导出 ${bom_path} 并提交 User/board_pinmux.h 待审补丁`) }} />
       <FolderPickerModal open={folderModal.open} recent={folderModal.recent} input={folderModal.input} onInputChange={(v) => setFolderModal((m) => ({ ...m, input: v }))} onClose={() => setFolderModal((m) => ({ ...m, open: false }))} onOpenPath={openFolderByPath} />
     </div>
   )

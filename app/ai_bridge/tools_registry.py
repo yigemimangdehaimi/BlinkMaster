@@ -119,7 +119,7 @@ class AIToolsRegistry:
             self.last_eda_audit = res
             return res
         if name == "arch_decompose_and_select_bom":
-            cons = {k: params[k] for k in ("voltage", "layers", "interfaces") if params.get(k)}
+            cons = {k: params[k] for k in ("voltage", "layers", "interfaces", "features", "strategy", "stackup_id") if params.get(k) is not None and params.get(k) != ""}
             return self.advisor.decompose_requirement(str(params.get("requirement", "")), cons)
         if name == "arch_commit_hardware_spec":
             spec = params.get("spec")
@@ -143,4 +143,19 @@ class AIToolsRegistry:
             if tgt == "altium":
                 return self.eda_bridge.call_altium(action=act, params=params.get("params"), execute_live=bool(params.get("execute_live", False)))
             return self.eda_bridge.status()
+        if name == "lcsc_search_components":
+            from app.arch.lcsc_live_client import search_lcsc_live
+            return search_lcsc_live(
+                query=str(params.get("query", "")),
+                library_type=str(params.get("library_type", "all")),
+                package=str(params.get("package", "")),
+                brand=str(params.get("brand", "")),
+                category=str(params.get("category", "")),
+                in_stock_only=bool(params.get("in_stock_only", True)),
+                min_stock=int(params.get("min_stock", 0) or 0),
+                sort_by=str(params.get("sort_by", "relevance")),
+                page_size=int(params.get("page_size", 20) or 20),
+                source=str(params.get("source", "auto")),
+                eda_bridge=self.eda_bridge,
+            )
         return {"ok": False, "error": f"Unknown tool: {name}"}

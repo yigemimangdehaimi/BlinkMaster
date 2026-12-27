@@ -131,7 +131,7 @@ def run_self_test(
             mcp_call = client.post(f"{base}/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "ide_get_project_snapshot", "arguments": {}}}).json()
             rcount = len(client.post(f"{base}/mcp", json={"jsonrpc": "2.0", "id": 3, "method": "resources/list"}).json().get("result", {}).get("resources", []))
             pcount = len(client.post(f"{base}/mcp", json={"jsonrpc": "2.0", "id": 4, "method": "prompts/list"}).json().get("result", {}).get("prompts", []))
-            mcp_ok = tcount >= 15 and rcount >= 2 and pcount >= 4 and not mcp_call.get("result", {}).get("isError", True)
+            mcp_ok = tcount >= 16 and rcount >= 2 and pcount >= 4 and not mcp_call.get("result", {}).get("isError", True)
             report["checks"]["mcp_server"] = {"ok": mcp_ok, "tool_count": tcount, "resource_count": rcount, "prompt_count": pcount}
             if not mcp_ok:
                 failed.append("mcp_server")
@@ -194,20 +194,59 @@ def run_self_test(
                 if not m25_ok:
                     failed.append("m25_vscode_workbench_apis")
 
-                # 9. M3 Requirement & LCSC BOM wizard
+                # 9. M3/M5.7 Requirement Workbench v2.0 (Catalog, Zero-Conflict Pinmux, Refine, Validate, Commit)
                 ws_root = Path(core.ide.workspace_root)
                 hw_dir = ws_root / "Hardware"
                 hw_existed = hw_dir.exists()
                 bom_csv, spec_json = hw_dir / "BOM_JLCPCB_SMT.csv", hw_dir / "hardware_spec.json"
                 staged_pid = None
                 try:
-                    dec = client.post(f"{base}/api/v1/arch/decompose", json={"requirement": "设计一块 24V 15A 带 CAN 与 Type-C 的无刷电机 FOC 驱动板"}).json()
+                    cat = client.get(f"{base}/api/v1/arch/catalog").json()
+                    dec = client.post(f"{base}/api/v1/arch/decompose", json={"requirement": "设计一块 24V 15A 带 CAN、RS485 与 Type-C 的无刷电机 FOC 驱动板", "constraints": {"interfaces": ["CAN", "RS485", "USB", "I2C"]}}).json()
                     slots = dec.get("bom_slots") or []
-                    com = client.post(f"{base}/api/v1/arch/commit", json={"spec": dec}).json()
+                    ref_res = client.post(f"{base}/api/v1/arch/refine", json={"spec": dec, "instruction": "增加一片 W25Q128 SPI Flash", "use_llm": False}).json()
+                    ref_spec = ref_res.get("spec") or {}
+                    ref_lcscs = {s.get("selected_lcsc") for s in (ref_spec.get("bom_slots") or [])}
+                    ref_has_spi = any("SPI" in str(p.get("peripheral", "")) for p in (ref_spec.get("peripheral_budget") or []))
+                    bad_spec = json.loads(json.dumps(dec))
+                    bad_spec["peripheral_budget"].append({"peripheral": "TEST_COLLIDE", "pins": "PA9 (BAD_TX)", "macro_prefix": "PIN_BAD", "note": "intentional"})
+                    bad_val = client.post(f"{base}/api/v1/arch/validate", json={"spec": bad_spec}).json()
+                    com = client.post(f"{base}/api/v1/arch/commit", json={"spec": ref_spec}).json()
                     staged_pid = (com.get("patch") or {}).get("patch_id")
                     bb_m3 = client.get(f"{base}/api/v1/squad/blackboard").json()
-                    m3_ok = bool(dec.get("ok") and len(slots) >= 6 and all(_re.match(r"^C\d+$", str(s.get("selected_lcsc", ""))) for s in slots) and (dec.get("summary") or {}).get("basic_lib_ratio_pct", 0) >= 50 and len(dec.get("peripheral_budget") or []) >= 4 and com.get("ok") and bom_csv.exists() and spec_json.exists() and staged_pid and bb_m3.get("hardware_spec"))
-                    report["checks"]["m3_requirement_bom_wizard"] = {"ok": m3_ok, "bom_slots": len(slots), "basic_lib_ratio_pct": (dec.get("summary") or {}).get("basic_lib_ratio_pct"), "pinmux_entries": len(dec.get("peripheral_budget") or []), "bom_csv_exists": bom_csv.exists(), "spec_json_exists": spec_json.exists(), "staged_patch_id": staged_pid, "blackboard_synced": bool(bb_m3.get("hardware_spec"))}
+                    dec_conflicts = (dec.get("pin_audit") or {}).get("conflict_count", -1)
+                    ref_conflicts = (ref_spec.get("pin_audit") or {}).get("conflict_count", -1)
+                    bad_conflicts = (bad_val.get("pin_audit") or {}).get("conflict_count", 0)
+                    hdr_ok = "GPIO_PIN_" in str(dec.get("header_preview") or "") and "GPIOA" in str(dec.get("header_preview") or "")
+                    lcsc_off = client.post(f"{base}/api/v1/arch/lcsc/search", json={"query": "TPS5430", "library_type": "basic", "offline_only": True}).json()
+                    lcsc_off_ok = bool(lcsc_off.get("ok") and lcsc_off.get("count", 0) >= 1 and any(x.get("lcsc") == "C9864" for x in (lcsc_off.get("items") or [])))
+                    lcsc_live = client.post(f"{base}/api/v1/arch/lcsc/search", json={"query": "TPS5430DDAR", "in_stock_only": False, "page_size": 5}).json()
+                    live_items = lcsc_live.get("items") or []
+                    lcsc_live_ok = bool(lcsc_live.get("ok") and lcsc_live.get("count", 0) >= 1 and all(all(k in it for k in ("lcsc", "mpn", "price_cny", "lcsc_url")) for it in live_items))
+                    bom_ref = client.post(f"{base}/api/v1/arch/bom/refresh_live", json={"spec": {"bom_slots": slots[:3]}, "offline_only": True}).json()
+                    m3_ok = bool(
+                        cat.get("ok") and cat.get("count", 0) >= 38 and len(cat.get("categories") or {}) >= 12
+                        and dec.get("ok") and len(slots) >= 10
+                        and all(_re.match(r"^C\d+$", str(s.get("selected_lcsc", ""))) for s in slots)
+                        and (dec.get("summary") or {}).get("basic_lib_ratio_pct", 0) >= 50
+                        and dec_conflicts == 0 and ref_conflicts == 0 and bad_conflicts >= 1
+                        and len((dec.get("topology_graph") or {}).get("nodes") or []) >= 5
+                        and len(dec.get("dfm_checklist") or []) >= 4
+                        and hdr_ok and ref_res.get("ok") and "C97521" in ref_lcscs and ref_has_spi
+                        and lcsc_off_ok and lcsc_live_ok and bom_ref.get("ok")
+                        and com.get("ok") and bom_csv.exists() and spec_json.exists() and staged_pid and bb_m3.get("hardware_spec")
+                    )
+                    report["checks"]["m3_requirement_bom_wizard"] = {
+                        "ok": m3_ok, "catalog_count": cat.get("count"), "bom_slots": len(slots),
+                        "basic_lib_ratio_pct": (dec.get("summary") or {}).get("basic_lib_ratio_pct"),
+                        "feeder_fee_cny": (dec.get("summary") or {}).get("estimated_jlc_feeder_fee_cny"),
+                        "pin_conflicts_foc_can_rs485": dec_conflicts, "pin_conflicts_after_refine": ref_conflicts,
+                        "intentional_pa9_conflicts": bad_conflicts, "refine_added_w25q128": "C97521" in ref_lcscs,
+                        "lcsc_offline_ok": lcsc_off_ok, "lcsc_live_ok": lcsc_live_ok,
+                        "lcsc_live_online": bool(lcsc_live.get("online")), "lcsc_live_source": lcsc_live.get("source_used"),
+                        "bom_refresh_ok": bool(bom_ref.get("ok")),
+                        "header_has_hal_gpio": hdr_ok, "bom_csv_exists": bom_csv.exists(), "blackboard_synced": bool(bb_m3.get("hardware_spec")),
+                    }
                     if not m3_ok:
                         failed.append("m3_requirement_bom_wizard")
                 finally:

@@ -34,9 +34,10 @@ function loadLayout(): LayoutPrefs {
 interface Options {
   onOpenQuickInput: (prefix: '' | '@' | '>') => void
   onOpenSettings: (section?: SettingsSectionId, jsonMode?: boolean) => void
+  onOpenArch?: () => void
 }
 
-export function useWorkbenchLayout({ onOpenQuickInput, onOpenSettings }: Options) {
+export function useWorkbenchLayout({ onOpenQuickInput, onOpenSettings, onOpenArch }: Options) {
   const [layout, setLayout] = useState<LayoutPrefs>(loadLayout)
 
   useEffect(() => {
@@ -73,11 +74,14 @@ export function useWorkbenchLayout({ onOpenQuickInput, onOpenSettings }: Options
       } else if (mod && e.key === ',') {
         e.preventDefault()
         onOpenSettings('ai_models', false)
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === 'a' && onOpenArch) {
+        e.preventDefault()
+        onOpenArch()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onOpenQuickInput, onOpenSettings])
+  }, [onOpenQuickInput, onOpenSettings, onOpenArch])
 
   // Pointer-capture resizable Sash drag helper (VS Code sash parity)
   const startSashDrag = (kind: 'left' | 'right' | 'bottom', e: React.PointerEvent<HTMLDivElement>) => {

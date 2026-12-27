@@ -54,9 +54,11 @@ export const ActivityBar: React.FC<{
   activity: ActivityView
   showLeft: boolean
   settingsActive: boolean
+  archActive?: boolean
   onSelect: (id: ActivityView) => void
+  onOpenArch: () => void
   onOpenSettings: () => void
-}> = ({ activity, showLeft, settingsActive, onSelect, onOpenSettings }) => {
+}> = ({ activity, showLeft, settingsActive, archActive, onSelect, onOpenArch, onOpenSettings }) => {
   const btn = (id: ActivityView, icon: React.ReactNode, title: string) => (
     <button
       onClick={() => onSelect(id)}
@@ -70,6 +72,9 @@ export const ActivityBar: React.FC<{
     <div className="w-11 bg-[#181818] border-r border-[#333337] flex flex-col items-center shrink-0">
       {btn('explorer', <Files size={19} />, '工程资源管理器 (Ctrl+B)')}
       {btn('search', <Search size={19} />, '全局搜索')}
+      <button onClick={onOpenArch} title="需求拆解与立创元器件选型工作台 (Ctrl+Shift+A)" className={`w-11 h-11 flex items-center justify-center relative hover:text-white ${archActive ? 'text-white border-l-2 border-[#007acc]' : 'text-[#858585]'}`}>
+        <ClipboardList size={19} />
+      </button>
       {btn('mcu', <Cpu size={19} />, 'MCU 构建 / 烧录 / HardFault')}
       {btn('eda_spice', <Zap size={19} />, 'libngspice 仿真 & 嘉立创叠层 / EDA 审查')}
       {btn('mcp', <PlugZap size={19} />, 'AI 自动抓数接口 & MCP Server')}
